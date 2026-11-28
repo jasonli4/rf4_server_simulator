@@ -164,7 +164,7 @@ C2超级怪胎  吃 椰子和奶油类/什锦水果类/中立类/玉米类/蜂�
 上口欧鳊  吃 一束藻类  前置条件 无
 乌克兰七鳃鳗  吃 一束藻类  前置条件 无
 北方蓝鳍金枪鱼  吃 RealSquid 26系列饵/Hunter 1000系列饵/Stor Fisk M25-600系列饵/Colored Octopus - 21系列饵/Pilker №2-800 RD  前置条件 海图75或80号区域
-姥鲨  吃 RealSquid 26系列饵/Hunter 1000系列饵/Stor Fisk M25-600系列饵/Colored Octopus - 21系列饵/Pilker №2-800 RD  前置条件 海图75或80号区域
+姥鲨  吃 RealSquid 26系列饵/Hunter 1000系列饵/Stor Fisk M25-600系列饵/Colored Octopus - 21系列饵/Pilker №2-800 RD/Solvpilk 1000  前置条件 海图75或80号区域
 剑鱼  吃 RealSquid 26系列饵/Hunter 1000系列饵/Stor Fisk M25-600系列饵/Colored Octopus - 21系列饵/Pilker №2-800 RD  前置条件 海图75或80号区域
 皱鳃鲨  吃 Jiggmeister DC 1000/Hunter 1000系列饵/巨大的绿青鳕鱼片/Natural Squid - 23系列饵/鱿鱼肉/Stor Fisk XL38-900 #1  前置条件 海图120号区域
 斑点月鱼  吃 RealSquid 26系列饵/Hunter 1000系列饵/Natural Squid - 23系列饵/Pilker №2-800系列饵  前置条件 海图，区域不限

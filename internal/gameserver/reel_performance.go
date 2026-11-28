@@ -197,6 +197,12 @@ func (s *Server) reelEffectiveLockedDragInFields(ctx context.Context, row *store
 	if mechanical <= 0 {
 		return 0
 	}
+	// Explicit custom lock ratings use the same mechanical capacity as the
+	// client root field, with bearing wear and broken-body handling above.
+	// Original electric reels retain their motor limit and multiplier below.
+	if row != nil && reelLockAtRootSpec(row.ItemID) {
+		return mechanical
+	}
 	motorCapacity, motorDurability, found := s.reelMotorCapacityInFields(
 		ctx, row, fields, bearingFactor, gearFactor)
 	if !found || motorDurability <= 0 || motorCapacity <= 0 {

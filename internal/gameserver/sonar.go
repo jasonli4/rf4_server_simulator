@@ -739,8 +739,7 @@ func sonarChartLevel(levelKey string) bool {
 	return false
 }
 
-// sonarZoneNumber 取水域 systemID（loc12_215）里的数字段。攻略里的
-// "海图215号区域"和客户端的水域编号是同一个数字。
+// sonarZoneNumber 取水域 systemID（loc12_215）里的声呐网格号。
 func sonarZoneNumber(systemID string) (int, bool) {
 	i := strings.LastIndexByte(systemID, '_')
 	if i < 0 || i+1 >= len(systemID) {
@@ -753,7 +752,7 @@ func sonarZoneNumber(systemID string) (int, bool) {
 	return zone, true
 }
 
-// sonarZoneFromLoc 客户端上报的 loc12_N 直接给出权威海图区号。
+// sonarZoneFromLoc 客户端上报的 loc12_N 直接给出声呐网格号。
 func sonarZoneFromLoc(loc string) (int, bool) {
 	if !strings.HasPrefix(loc, "loc12_") {
 		return 0, false

@@ -19,6 +19,9 @@ package gameserver
 import (
 	"context"
 	"testing"
+	"time"
+
+	"rf4server/internal/proto"
 )
 
 // marineAttractantRig 建一根海钓竿并固定的钓组类型，装上前导与亮片。
@@ -197,6 +200,80 @@ func TestPilkerRigKeepsSingleHookPosition(t *testing.T) {
 		t.Fatalf("钓组 50 钩位数 = %d，期望 1", hpc)
 	}
 	_ = lure
+}
+
+func TestMarinePilkerUsesTrebleAfterSwitchFromSoftBait(t *testing.T) {
+	s, db := newStaticRigTestServer(t)
+	ctx := t.Context()
+	const uid int64 = 1000001
+	rod, err := s.CreateItem(ctx, uid, "boatr_10222_SBH80_100", "backpack", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.rigSetType(ctx, uid, rod.GUID, 51) {
+		t.Fatal("soft-bait rig rejected")
+	}
+	mount := func(itemID string, category, slot int64) string {
+		t.Helper()
+		item, err := s.CreateItem(ctx, uid, itemID, "backpack", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := s.rigSetComponent(ctx, uid, rod.GUID, category, item.GUID, slot,
+			rigSetOpts{ParentType: familyRod, EnforceCategory: true})
+		if res.Rejected || res.MountedGUID == "" {
+			t.Fatalf("mount %s: %+v", itemID, res)
+		}
+		return res.MountedGUID
+	}
+	jigHead := mount("jhead_20995", catHook, 250)
+	mount("softplastic_m_1580", catLure, 300)
+	if got := s.mountedHookGuid(ctx, rod.GUID); got != jigHead {
+		t.Fatalf("soft bait hook=%q want %q", got, jigHead)
+	}
+	if !s.rigSetType(ctx, uid, rod.GUID, 50) {
+		t.Fatal("pilker rig rejected")
+	}
+	pilker := mount("pilkerlures_2630", catLure, 300)
+	if err := db.UpsertRodSetting(ctx, rod.GUID, "bait_hook:"+pilker, jigHead); err != nil {
+		t.Fatal(err)
+	}
+	treble := s.lureActiveHookGUID(ctx, pilker)
+	if treble == "" || treble == jigHead {
+		t.Fatalf("pilker has no distinct embedded treble: %q", treble)
+	}
+	if err := db.TunableSet(ctx, SpeciesSpecificBaitsKey, "1", "test"); err != nil {
+		t.Fatal(err)
+	}
+	setBaitRuleSwitch(t, s, "1")
+	fish := s.rollFishForRig(ctx, uid, rod.GUID, "loc12_154", "", neutralFishingSkillBonus())
+	if fish == nil || fish.Species != "b_scabbardfish" || fish.HookGUID != treble {
+		t.Fatalf("expected 215-ground bite on treble %s: %+v", treble, fish)
+	}
+	if got := s.mountedHookGuid(ctx, rod.GUID); got != treble {
+		t.Fatalf("active rig hook=%q want %q", got, treble)
+	}
+	if tree := s.buildMountedHookTree(ctx, rod.GUID); tree == nil || tree.Field(0).Val == nil {
+		t.Fatalf("expected the pilker container for hook sync: %+v", tree)
+	}
+	conn, peer := cleanupTestTunnel(t, "pilker-hook-after-change")
+	sess := registerBiteTestSession(t, s, 404, conn)
+	push := receiveTestPush(peer, 14, 14)
+	if !s.pushBaitedFish(sess, fish, rod.GUID, 50) {
+		t.Fatal("fish push failed")
+	}
+	select {
+	case env := <-push:
+		value, _, err := proto.DecodeValue(env.Body, 0, s.Table())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hook := value.ArgItem(1).Field(23).Hex; hook != treble {
+			t.Fatalf("fish push hook=%q want %q", hook, treble)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("fish push missing")
+	}
 }
 
 // TestBrokenMarineRigLureCollisionIsRepaired 守住存量脏数据：

@@ -51,10 +51,12 @@ var Scenes = map[string]Scene{
 	"level_019_american_pond":   {OriginX: -127.4000015258789, OriginZ: -126.9000015258789, Size: 1000, Paper: &PaperMap{-619, -619, 3.29, 2048, 2048}},
 }
 
+// SeaOriginZ is the Norway Sea HUD and paper map origin in sonar-grid coordinates.
+const SeaOriginZ = -2000.0
+
 // SeaPaper 挪威海海图的纸地图标定（与内陆同一客户端公式）。
 // 来源：maps bundle 内 MonoBehaviour 原始字节（offset 48/52/80 布局），
-// 2026-11-14 用声呐区 120/121 矩形投影回图验证精确命中。海图世界覆盖
-// z ≈ −205 以南（271~273 等深水区）不在图上。
+// 以 SeaOriginZ 将声呐网格投影到纸地图。
 var SeaPaper = &PaperMap{OffsetX: 78, OffsetZ: 78, Scale: 0.38, Width: 2048, Height: 2048}
 
 // paperMapLevels 客户端 maps bundle 里已核对存在纸地图贴图的 level key

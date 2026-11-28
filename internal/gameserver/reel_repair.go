@@ -181,7 +181,9 @@ func (s *Server) RepairReelComponents(ctx context.Context) (int, error) {
 			old := fields[idx].Val
 			// 同品类即视为合法工坊改装件，绝不能按母轮出厂配置覆盖。
 			// 同时补齐历史版本漏写的摩擦力、挂载位。
-			if selected := s.reelPartDef(ctx, old); selected != nil && selected.Category == expectedCat {
+			if selected := s.reelPartDef(ctx, old); selected != nil && selected.Category == expectedCat &&
+				!(expectedCat == reelPartCatMotor && wearProtectedTackle[it.ItemID] &&
+					selected.ItemID+"_custom_1000kg" == subID) {
 				if s.normalizeReelPart(it, old, selected) {
 					changed = true
 				}

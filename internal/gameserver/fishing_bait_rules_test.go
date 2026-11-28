@@ -3,6 +3,7 @@ package gameserver
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,223 @@ func TestFishBaitRuleParsingAndTypes(t *testing.T) {
 				t.Fatalf("match=%v want=%v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestSolvpilk1000OnlyBaskingShark(t *testing.T) {
+	s, db := newStaticRigTestServer(t)
+	ctx := t.Context()
+	const lure = "pilkerlures_21165"
+	const shark = "cetorhinus_m"
+	def, err := db.GetItemDefByItemID(ctx, lure)
+	if err != nil || def == nil || def.Category != 17 {
+		t.Fatalf("Solvpilk 1000 does not resolve to a lure: %v", err)
+	}
+	for _, strict := range []string{"0", "1"} {
+		setBaitRuleSwitch(t, s, strict)
+		for _, tc := range []struct {
+			loc  string
+			want string
+		}{
+			{"loc12_95", shark},
+			{"loc12_252", shark},
+			{"level_003_old_burg", ""},
+			{"unknown_area", ""},
+		} {
+			c := fishRollContext{loc: tc.loc, rigType: 50}
+			fish := s.rollFishWithRules(tc.loc, lure, 0, fishingSkillBonus{BiteSpeed: 1}, c)
+			got := ""
+			if fish != nil {
+				got = fish.Species
+			}
+			if got != tc.want {
+				t.Fatalf("strict=%s loc=%s species=%q want %q", strict, tc.loc, got, tc.want)
+			}
+		}
+	}
+	keys, values := filterExclusiveBaitSpecies([]string{"pilkerlures_21166"}, []string{"lampris_g", shark}, []float64{1, 2}, false)
+	if len(keys) != 2 || keys[0] != "lampris_g" || values[0] != 1 {
+		t.Fatalf("Solvpilk 750 was restricted: %v %v", keys, values)
+	}
+}
+
+func TestSpeciesSpecificBaitsCoverCatalog(t *testing.T) {
+	s, db := newStaticRigTestServer(t)
+	ctx := t.Context()
+	rows, err := db.SQL.QueryContext(ctx, `SELECT fish_key FROM species_weight ORDER BY fish_key`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	for rows.Next() {
+		var fish string
+		if err := rows.Scan(&fish); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		bait := SpecificBaitForSpecies(fish)
+		if bait == "" || seen[bait] != "" || exclusiveBaitTarget(bait, true) != fish {
+			t.Errorf("%s has invalid or shared dedicated bait %q", fish, bait)
+		}
+		seen[bait] = fish
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != len(speciesSpecificBaits)+len(exclusiveBaitSpecies) {
+		t.Fatal("dedicated bait has no species in the static catalog")
+	}
+	for bait := range seen {
+		def, err := db.GetItemDefByItemID(ctx, bait)
+		if err != nil || def == nil || (def.Category != 17 && def.Category != 27) {
+			t.Fatalf("%s is not a usable bait: %v", bait, err)
+		}
+	}
+	const fish = "c.roach"
+	bait := SpecificBaitForSpecies(fish)
+	keys, _ := filterExclusiveBaitSpecies([]string{bait}, []string{fish, "frog"}, []float64{1, 1}, false)
+	if len(keys) != 2 {
+		t.Fatalf("disabled mode filtered candidates: %v", keys)
+	}
+	for _, key := range []string{SpeciesSpecificBaitsKey, "bite_gate_enabled"} {
+		if err := db.TunableSet(ctx, key, "1", "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setBaitRuleSwitch(t, s, "1")
+	roll := s.rollFish("level_014_carp_lake", bait)
+	if roll == nil || roll.Species != fish {
+		t.Fatalf("dedicated bait with strict bait and diet gates: %+v", roll)
+	}
+	if roll := s.rollFishWithRules("loc12_75", bait, 0.001, neutralFishingSkillBonus()); roll == nil || roll.Species != fish || roll.WeightG <= 1 || roll.HookHoldP != 1 {
+		t.Fatalf("dedicated bait was gated by water or gear: %+v", roll)
+	}
+	keys, _ = filterExclusiveBaitSpecies([]string{bait, SpecificBaitForSpecies("frog")}, []string{fish, "frog"}, []float64{1, 1}, true)
+	if len(keys) != 0 {
+		t.Fatalf("conflicting baits on one hook yielded candidates: %v", keys)
+	}
+	query, _, err := s.fishQueryBaits(ctx, FishQueryRequest{Fish: fish}, fishRollContext{}, map[string]float64{SpeciesSpecificBaitsKey: 1})
+	if err != nil || len(query) == 0 || query[0].id != bait || query[0].equivalents != 1 {
+		t.Fatalf("query shortlist missed dedicated bait: %v, %v", query, err)
+	}
+}
+
+func TestPaternosterRealSquidTargetsHimantInConfiguredSeaZone(t *testing.T) {
+	s, db := newStaticRigTestServer(t)
+	ctx := t.Context()
+	if err := db.TunableSet(ctx, SpeciesSpecificBaitsKey, "1", "test"); err != nil {
+		t.Fatal(err)
+	}
+	setWeatherTestTunable(t, s, "bite_probability", "0")
+	setBaitRuleSwitch(t, s, "1")
+	rod := paternosterTestRod(t, s)
+	paternosterMount(t, s, rod, catHook, "mhook_20926", 250)
+	paternosterMount(t, s, rod, catLure, "okt_21103_2", 300)
+
+	bonus := fishingSkillBonus{BiteSpeed: 1}
+	// 14/2 on the live 215-ground cast reported loc12_154 and (1331,123).
+	roll := fishRollContext{x: 1331, z: 123, hasPos: true, rigType: 57}
+	if fish := s.rollFishForRig(ctx, 1000001, rod, "loc12_215", "", bonus, roll); fish == nil || fish.Species != "himant_g" {
+		t.Fatalf("dedicated bait did not select himant_g outside 215 ground: %+v", fish)
+	}
+	fish := s.rollFishForRig(ctx, 1000001, rod, "loc12_154", "", bonus, roll)
+	if fish == nil || fish.Species != "himant_g" {
+		t.Fatalf("RealSquid 17-05 did not select himant_g at 215 ground: %+v", fish)
+	}
+	addFishingRecoverySession(s, 1000001, 901)
+	t.Cleanup(func() { stopFishingRecoveryTimers(s) })
+	sess := s.liveSessionByUID(1000001)
+	st := s.selectFishingRod(sess.Userid, rod)
+	st.mu.Lock()
+	st.Loc, st.RigType, st.Bait, st.Bonus = "loc12_154", 57, "okt_21103_2", bonus
+	st.CastActive, st.NeedBite = true, true
+	st.CastTs = time.Now().Add(-time.Minute)
+	st.CastPosX, st.CastPosZ, st.HasCastPos = roll.x, roll.z, true
+	st.mu.Unlock()
+	if _, ok := hFishingStep(&Ctx{Sess: sess, Main: 14, Sub: 7, Tree: makeStepTree(0x800000, "loc12_154"), DecodeOK: true, Log: logging.Discard()}); !ok {
+		t.Fatal("marine sinking update was not accepted")
+	}
+	for range 20 {
+		st.mu.Lock()
+		if !st.InWater || st.biteTimer == nil {
+			st.mu.Unlock()
+			t.Fatal("wet cast has no scheduled bite")
+		}
+		ticket := fishingTimerTicket{st.castGeneration, st.biteTicket}
+		st.mu.Unlock()
+		s.onRodBiteTimerTicket(sess.Userid, st, ticket)
+		st.mu.Lock()
+		pending := st.Pending
+		st.mu.Unlock()
+		if pending != nil {
+			if pending.Species != "himant_g" {
+				t.Fatalf("bite selected %s at 215 ground", pending.Species)
+			}
+			return
+		}
+	}
+	t.Fatal("215 ground produced no bite after 20 timer rounds")
+}
+
+func TestNorwayChartRulesMatchPaperGrounds(t *testing.T) {
+	// Each point is at a printed fishing ground on the 4.0.25034 paper map.
+	centers := map[int]int{30: 143, 34: 198, 41: 258, 55: 186, 75: 95, 80: 252, 120: 188, 215: 154}
+	const sea = "level_012_north_sea"
+	grids, err := loadSonarGrids()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, rule := range fishBaitRules {
+		for _, ground := range rule.chartGrounds {
+			zone := centers[ground]
+			if zone == 0 || !ruleConditionAllows(rule, fishRollContext{runtime: &fishRollRuntime{chartKnown: true, zoneKnown: true, zone: zone}}) {
+				t.Errorf("%s: paper ground %d blocked in grid %d", name, ground, zone)
+			}
+		}
+	}
+	for _, sample := range []struct {
+		ground, grid int
+		x, z         float64
+	}{
+		{30, 143, 1829, 278}, {34, 198, 2346, -319}, {41, 258, 1524, -1136},
+		{55, 186, 3711, -67}, {75, 95, 3927, 1141}, {80, 252, 3284, -970},
+		{120, 188, 4259, -45}, {120, 247, 2130, -912}, {120, 273, 2930, -1532},
+		{215, 154, 4250, 285}, {34, 215, 2370, -565},
+	} {
+		zone, ok := sonarZoneForPoint(sea, sample.x, sample.z)
+		if !ok || zone != sample.grid || norwayFishingGround(zone) != sample.ground {
+			t.Errorf("(%g,%g) returned grid %d ground %d, want grid %d ground %d", sample.x, sample.z, zone, norwayFishingGround(zone), sample.grid, sample.ground)
+		}
+	}
+	for systemID := range grids {
+		zone, _ := sonarZoneFromLoc(systemID)
+		if norwayFishingGroundCenter(zone) && norwayFishingGround(zone) == 0 {
+			t.Errorf("center grid %s has no paper ground", systemID)
+		}
+	}
+}
+
+func TestFishQueryDedicatedBaitHasNoAreaOrTackleRestriction(t *testing.T) {
+	s, db := newStaticRigTestServer(t)
+	ctx := t.Context()
+	const uid = 1000001
+	if err := db.SetPlayerLocation(ctx, uid, "level_012_north_sea", "loc12_215", 12); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.TunableSet(ctx, SpeciesSpecificBaitsKey, "1", "test"); err != nil {
+		t.Fatal(err)
+	}
+	setBaitRuleSwitch(t, s, "1")
+	sess := &Session{Srv: s, Userid: uid}
+	reply := s.fishQueryReply(ctx, sess, "多指鞭冠 挪威海")
+	if !strings.Contains(reply, "区域、钓组和钩型不限") || !strings.Contains(reply, "17 - 05") || strings.Contains(reply, "215坑") {
+		t.Fatalf("fish query replied %q", reply)
+	}
+	const fish = "himant_g"
+	result, err := s.QueryFish(ctx, FishQueryRequest{UID: uid, Fish: fish, Map: "level_014_carp_lake", RigType: 1})
+	if err != nil || len(result.Plans) != 1 || result.Plans[0].Bait != SpecificBaitForSpecies(fish) || result.Plans[0].Chance != 1 {
+		t.Fatalf("dedicated query across maps and rig categories: %+v, %v", result, err)
 	}
 }
 
@@ -224,16 +442,16 @@ func TestFishBaitRulesWithReadOnlyStaticAndExistingDatabase(t *testing.T) {
 
 func TestFishBaitGuideConditionsParseChartAndMotion(t *testing.T) {
 	wrasse := fishBaitRules[ruleName("皱鳃鲨")]
-	if wrasse.chartAny || len(wrasse.chartZones) != 1 || wrasse.chartZones[0] != 120 {
-		t.Fatalf("皱鳃鲨海图条件 zones=%v any=%v", wrasse.chartZones, wrasse.chartAny)
+	if wrasse.chartAny || len(wrasse.chartGrounds) != 1 || wrasse.chartGrounds[0] != 120 {
+		t.Fatalf("皱鳃鲨海图条件 zones=%v any=%v", wrasse.chartGrounds, wrasse.chartAny)
 	}
 	tuna := fishBaitRules[ruleName("北方蓝鳍金枪鱼")]
-	if len(tuna.chartZones) != 2 || tuna.chartZones[0] != 75 || tuna.chartZones[1] != 80 {
-		t.Fatalf("金枪鱼海图条件 zones=%v", tuna.chartZones)
+	if len(tuna.chartGrounds) != 2 || tuna.chartGrounds[0] != 75 || tuna.chartGrounds[1] != 80 {
+		t.Fatalf("金枪鱼海图条件 zones=%v", tuna.chartGrounds)
 	}
 	haddock := fishBaitRules[ruleName("大西洋鳕")]
-	if !haddock.chartAny || len(haddock.chartZones) != 0 {
-		t.Fatalf("大西洋鳕应只要求在海图上: zones=%v any=%v", haddock.chartZones, haddock.chartAny)
+	if !haddock.chartAny || len(haddock.chartGrounds) != 0 {
+		t.Fatalf("大西洋鳕应只要求在海图上: zones=%v any=%v", haddock.chartGrounds, haddock.chartAny)
 	}
 	nase := fishBaitRules[ruleName("大鼻软口鱼")]
 	if !nase.needDrift {
@@ -256,11 +474,11 @@ func TestRuleConditionAllowsChartZoneAndMotionEvidence(t *testing.T) {
 	inSea := func(zone int, known bool) fishRollContext {
 		return fishRollContext{runtime: &fishRollRuntime{chartKnown: true, zone: zone, zoneKnown: known}}
 	}
-	zoneRule := fishBaitRule{chartZones: []int{75, 80}}
-	if !ruleConditionAllows(zoneRule, inSea(75, true)) {
+	zoneRule := fishBaitRule{chartGrounds: []int{75, 80}}
+	if !ruleConditionAllows(zoneRule, inSea(95, true)) {
 		t.Fatal("75号区应放行“海图75或80号区域”的鱼")
 	}
-	if ruleConditionAllows(zoneRule, inSea(120, true)) {
+	if ruleConditionAllows(zoneRule, inSea(188, true)) {
 		t.Fatal("120号区不该放行只写“海图75或80号区域”的鱼")
 	}
 	if !ruleConditionAllows(zoneRule, inSea(0, false)) {

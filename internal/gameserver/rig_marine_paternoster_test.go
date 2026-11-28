@@ -29,6 +29,7 @@ func TestPaternosterTemplateHasIndependentBranchSlots(t *testing.T) {
 	want := map[int64][]int64{
 		catLead: {175, 150, 151, 152},
 		29:      {200},
+		catBait: {300, 301, 302},
 		catLure: {300, 301, 302, 325, 326, 327},
 		catHook: {250, 251, 252},
 	}
@@ -51,6 +52,72 @@ func TestPaternosterTemplateHasIndependentBranchSlots(t *testing.T) {
 		if hookIdx[idx] {
 			t.Fatalf("rig57 钩位 %d 仍被拟饵共用：两者会互相顶掉", idx)
 		}
+	}
+}
+
+func TestPaternosterSeaBaitUsesSharedBranchSlot(t *testing.T) {
+	s, db := newRigTestServer(t)
+	ctx := context.Background()
+	rod := paternosterTestRod(t, s)
+	paternosterMount(t, s, rod, catHook, "mhook_20926", 251)
+	paternosterMount(t, s, rod, catLure, "fire_tube_006", 326)
+	paternosterMount(t, s, rod, catLure, "shr_21108_1", 301)
+	paternosterMount(t, s, rod, catLure, "shr_21109_1", 302)
+
+	bait, err := s.CreateItem(ctx, 1000001, "fb_nereis", "backpack", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := s.stackCountOf(ctx, bait)
+	res := s.rigSetComponent(ctx, 1000001, rod, 0, bait.GUID, 301,
+		rigSetOpts{ParentType: familyRod, EnforceCategory: true, SplitStack: true})
+	if res.Rejected || res.MountedGUID == "" {
+		t.Fatalf("挂海沙蚕失败: %+v", res)
+	}
+	comps := paternosterComps(t, s, rod)
+	var hook string
+	for _, c := range comps {
+		if c.Category == catHook && c.Extra == 251 {
+			hook = c.GUID
+		}
+	}
+	_, mounted, _ := rigCompKeyForGUID(comps, res.MountedGUID)
+	if mounted.Category != catBait || mounted.Extra != 301 || hook == "" {
+		t.Fatalf("第二支线的饵或钩索引错误: %v", comps)
+	}
+	if linked, err := db.GetRodSetting(ctx, rod, "bait_hook:"+res.MountedGUID); err != nil || linked != hook {
+		t.Fatalf("第二支线饵应关联钩 %s，实际 %s (%v)", hook, linked, err)
+	}
+	if _, err := s.consumeBaitEvent(ctx, 1000001, rod, "paternoster-bait", []string{res.MountedGUID}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.reloadBaitForCast(ctx, 1000001, rod); err != nil {
+		t.Fatal(err)
+	}
+	var reloaded string
+	for _, c := range paternosterComps(t, s, rod) {
+		if c.Category == catBait && c.Extra == 301 && c.GUID != res.MountedGUID {
+			reloaded = c.GUID
+		}
+	}
+	if linked, err := db.GetRodSetting(ctx, rod, "bait_hook:"+reloaded); reloaded == "" || err != nil || linked != hook {
+		t.Fatalf("自动补饵应回到第二支线: %s (%v)", linked, err)
+	}
+	paternosterMount(t, s, rod, catBait, "fb_nereis", 300)
+	paternosterMount(t, s, rod, catLure, "shr_21108_1", 301)
+	comps = paternosterComps(t, s, rod)
+	want := map[int64]int64{300: catBait, 301: catLure, 302: catLure, 326: catLure}
+	for _, c := range comps {
+		if category, ok := want[c.Extra]; ok && category == c.Category {
+			delete(want, c.Extra)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("换饵影响了其他支线或吸引成分: %v", comps)
+	}
+	source, err := db.GetItemByGUID(ctx, bait.GUID)
+	if err != nil || s.stackCountOf(ctx, source) != before-1 {
+		t.Fatalf("替换后海饵应退回来源堆: %+v (%v)", source, err)
 	}
 }
 

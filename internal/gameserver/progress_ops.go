@@ -124,7 +124,7 @@ func (s *Server) wearRigForCatchPersisted(ctx context.Context, rigGUID string) {
 		return
 	}
 	applyWear := func(row *store.Item, key string, amount float64, slot, ordinal int64) {
-		if row == nil || amount <= 0 {
+		if row == nil || wearProtectedTackle[row.ItemID] || amount <= 0 {
 			return
 		}
 		before := row.Durability

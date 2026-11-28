@@ -1,7 +1,10 @@
 package admin
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
@@ -14,19 +17,20 @@ import (
 
 // baitPrefRow 一条鱼的饵料偏好摘要（管理后台只读展示 + 可编辑覆盖）。
 type baitPrefRow struct {
-	FishKey  string             `json:"fish_key"`
-	NameZh   string             `json:"name_zh"`
-	HasRule  bool               `json:"has_rule"`
-	Allow    []string           `json:"allow"`       // 规则表"吃"列表
-	Deny     []string           `json:"deny"`        // 规则表"不吃"列表
-	BottomOh []string           `json:"bottom_only"` // 底钓只吃
-	Cond     string             `json:"condition"`
-	Tier3    int                `json:"tier3"`     // tier3 饵数量
-	Tier2    int                `json:"tier2"`     // tier2 饵数量
-	Total    int                `json:"total"`     // 有证据的饵总数
-	Baits    []baitPrefEvidence `json:"baits"`     // 证据最强的若干条
-	Locs     []string           `json:"locs"`      // 出现水域（截断）
-	InStrict bool               `json:"in_strict"` // 严格模式下是否还能咬（规则命中或 tier>0）
+	FishKey      string             `json:"fish_key"`
+	NameZh       string             `json:"name_zh"`
+	HasRule      bool               `json:"has_rule"`
+	Allow        []string           `json:"allow"`       // 规则表"吃"列表
+	Deny         []string           `json:"deny"`        // 规则表"不吃"列表
+	BottomOh     []string           `json:"bottom_only"` // 底钓只吃
+	Cond         string             `json:"condition"`
+	Tier3        int                `json:"tier3"`     // tier3 饵数量
+	Tier2        int                `json:"tier2"`     // tier2 饵数量
+	Total        int                `json:"total"`     // 有证据的饵总数
+	Baits        []baitPrefEvidence `json:"baits"`     // 证据最强的若干条
+	Locs         []string           `json:"locs"`      // 出现水域（截断）
+	InStrict     bool               `json:"in_strict"` // 严格模式下是否还能咬（规则命中或 tier>0）
+	SpecificBait *baitPrefItem      `json:"specific_bait,omitempty"`
 
 	// 鱼口画像（fish_ecology，与判鱼 G 层同表同源）：按类食性权重 + 水层 + 档位体重线。
 	Diet   map[string]float64 `json:"diet,omitempty"` // worm/fish/boilie/plant/crustacean/lure
@@ -42,6 +46,11 @@ type baitPrefRow struct {
 	RotateSec  int64                    `json:"rotate_sec"`
 	RotateMode string                   `json:"rotate_mode"`
 	Rotation   gameserver.RotationState `json:"rotation"`
+}
+
+type baitPrefItem struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type baitPrefEvidence struct {
@@ -65,21 +74,30 @@ func (s *Server) handleBaitPrefs(w http.ResponseWriter, r *http.Request) {
 		limit = 400
 	}
 	like := "%" + q + "%"
+	ctx := r.Context()
+	value, _, err := s.db.TunableGet(ctx, gameserver.SpeciesSpecificBaitsKey)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		httpError(w, 500, err.Error())
+		return
+	}
+	specificEnabled := value == "1"
 
 	// 1) 鱼清单 + 中文名（优先 wiki 名，退回 loc_fish.name_zh）
-	rows, err := s.db.SQL.QueryContext(r.Context(), `
-		SELECT x.fish_key, COALESCE(x.name_zh, x.fish_key)
-		FROM (
-			SELECT w.fish_key,
-			       COALESCE(MAX(NULLIF(w.fish_zh,'')), MAX(NULLIF(l.name_zh,'')), w.fish_key) AS name_zh
-			FROM loc_wiki_fish w
-			LEFT JOIN loc_fish l ON l.fish_key = w.fish_key
-			WHERE (? = '' OR w.fish_key LIKE ? OR w.fish_zh LIKE ?)
-			  AND (? = '' OR w.loc = ?)
-			GROUP BY w.fish_key
-		) x
-		ORDER BY x.fish_key
-		LIMIT ?`, q, like, like, loc, loc, limit)
+	rows, err := s.db.SQL.QueryContext(ctx, `
+		WITH fish AS (
+			SELECT fish_key, MAX(NULLIF(fish_zh,'')) AS name_zh
+			FROM loc_wiki_fish WHERE (? = '' OR loc = ?) GROUP BY fish_key
+			UNION ALL
+			SELECT fish_key, NULL FROM species_weight
+			WHERE ? AND ? = '' AND fish_key NOT IN (SELECT fish_key FROM loc_wiki_fish)
+		), names AS (
+			SELECT fish_key, COALESCE(name_zh, (
+				SELECT MAX(NULLIF(l.name_zh,'')) FROM loc_fish l WHERE l.fish_key=fish.fish_key
+			), fish_key) AS name_zh FROM fish
+		)
+		SELECT fish_key, name_zh FROM names
+		WHERE (? = '' OR fish_key LIKE ? OR name_zh LIKE ?)
+		ORDER BY fish_key LIMIT ?`, loc, loc, specificEnabled, loc, q, like, like, limit)
 	if err != nil {
 		httpError(w, 500, err.Error())
 		return
@@ -98,6 +116,18 @@ func (s *Server) handleBaitPrefs(w http.ResponseWriter, r *http.Request) {
 		nameByKey[k] = n
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		httpError(w, 500, err.Error())
+		return
+	}
+	var specificBaitNames map[string]string
+	if specificEnabled {
+		specificBaitNames, err = s.loadSpecificBaitNames(ctx)
+		if err != nil {
+			httpError(w, 500, err.Error())
+			return
+		}
+	}
 
 	// 2) 饵效证据：一次性取全部，再在内存里按鱼聚合（3 万行，够快且只读）。
 	evRows, err := s.db.SQL.QueryContext(r.Context(), `
@@ -191,6 +221,13 @@ func (s *Server) handleBaitPrefs(w http.ResponseWriter, r *http.Request) {
 	out := make([]baitPrefRow, 0, len(fish))
 	for _, f := range fish {
 		row := baitPrefRow{FishKey: f.key, NameZh: f.name, Locs: locsByFish[f.key], Source: "default"}
+		if id := gameserver.SpecificBaitForSpecies(f.key); specificEnabled && id != "" {
+			name := specificBaitNames[id]
+			if name == "" {
+				name = id
+			}
+			row.SpecificBait = &baitPrefItem{ID: id, Name: name}
+		}
 		if e, ok := ecoByFish[f.key]; ok {
 			diet := map[string]float64{}
 			_ = json.Unmarshal([]byte(e[0].(string)), &diet)
@@ -234,4 +271,23 @@ func (s *Server) handleBaitPrefs(w http.ResponseWriter, r *http.Request) {
 		"rules_enabled": s.baitRulesEnabled(r.Context()),
 		"now":           now.Unix(),
 	})
+}
+
+func (s *Server) loadSpecificBaitNames(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.SQL.QueryContext(ctx, `
+		SELECT c.item_id, COALESCE(NULLIF(c.name_zh,''), NULLIF(c.name,''), c.item_id)
+		FROM item_catalog c JOIN item_def d ON c.item_id=d.item_id WHERE d.category IN (17,27)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := make(map[string]string)
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		names[id] = name
+	}
+	return names, rows.Err()
 }

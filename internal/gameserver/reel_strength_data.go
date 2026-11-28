@@ -32,6 +32,9 @@ type reelStrengthEntry struct {
 	RootSpec float64 `json:"root_spec"`
 	BaseDrag float64 `json:"base_drag"`
 	Tier     string  `json:"tier"` // exact=精确锁轮表；estimate=沿用旧估算
+	// Custom reels may specify their actual locked capacity directly, including
+	// electric models whose original motor would otherwise limit that capacity.
+	LockAtRootSpec bool `json:"lock_at_root_spec,omitempty"`
 }
 
 // loadReelStrengthTable 解析编译期嵌入的规格表。使用 go:embed 而不是读取工作目录，
@@ -57,6 +60,11 @@ func reelRootSpec(itemID string) (float64, bool) {
 		return 0, false
 	}
 	return e.RootSpec, true
+}
+
+func reelLockAtRootSpec(itemID string) bool {
+	loadReelStrengthTable()
+	return reelStrengthTable[itemID].LockAtRootSpec
 }
 
 // reelMechStrengthKg 按定义取机构强度（出厂满耐久锁轮承力标称值）。

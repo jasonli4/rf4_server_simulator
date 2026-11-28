@@ -299,16 +299,7 @@ func TestFishQueryVerifiedSceneCoverage(t *testing.T) {
 }
 
 func TestFishQueryVerifiedMapQueries(t *testing.T) {
-	for mapKey, count := range map[string]int{
-		"level_001_lake":          121,
-		"level_002_kirzah_river":  169,
-		"level_003_viiveri_lake":  169,
-		"level_006_ladoga":        169,
-		"level_008_sura_river":    400,
-		"level_011_ladoga_02":     5776,
-		"level_018_moskitnoe":     64,
-		"level_019_american_pond": 289,
-	} {
+	for mapKey, geometry := range fishQueryExpectedDisplayBounds {
 		t.Run(mapKey, func(t *testing.T) {
 			s, db := seedBaitWeightTest(t)
 			const uid int64 = 1000001
@@ -323,7 +314,7 @@ func TestFishQueryVerifiedMapQueries(t *testing.T) {
 			}
 			s.execAdminCmd(&AdminCommand{Op: "reload_tunables"})
 			result, err := s.QueryFish(t.Context(), FishQueryRequest{UID: uid, Fish: "c.roach", Map: mapKey})
-			if err != nil || result == nil || len(result.Plans) == 0 || result.Regions != count {
+			if err != nil || result == nil || len(result.Plans) == 0 || result.Regions != geometry.cells {
 				t.Fatalf("query=%+v err=%v", result, err)
 			}
 			for _, plan := range result.Plans {

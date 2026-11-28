@@ -275,15 +275,43 @@ func (s *Server) baitHookAssignments(ctx context.Context, rod string, comps map[
 		return s.DB.UpsertRodSetting(ctx, rod, "bait_hook:"+bait, hook)
 	}
 
+	// 链斗式用客户端槽位配对。支线空缺时，数组序号会收缩。
+	if s.rigTypeForWrite(ctx, rod) == 57 {
+		hookAt := make(map[int64]string, len(hooks))
+		for _, key := range hooks {
+			hookAt[comps[key].Extra] = comps[key].GUID
+		}
+		for _, cat := range []int64{catBait, catLure} {
+			for _, key := range keysByCat[cat] {
+				comp := comps[key]
+				var hook string
+				if comp.Extra >= 300 && comp.Extra <= 302 {
+					hook = hookAt[comp.Extra-50]
+				}
+				if hook != "" {
+					assigned[comp.GUID] = hook
+				}
+				if err := writeHook(comp.GUID, hook); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return assigned, nil
+	}
+
 	// 单钩钓组：显式记录优先（拟饵自带的钩也走这里），其余并到唯一钩位。
 	if single && len(hooks) > 0 {
 		first := comps[hooks[0]].GUID
+		pilkerHook := s.pilkerHookAfterRigChange(ctx, rod, first, comps)
 		for _, cat := range []int64{catBait, catLure} {
 			for _, key := range keysByCat[cat] {
 				bait := comps[key].GUID
 				hook := explicit[bait]
 				if hook == "" {
 					hook = first
+				}
+				if hook == first && pilkerHook != "" {
+					hook = pilkerHook
 				}
 				assigned[bait] = hook
 				if err := writeHook(bait, hook); err != nil {
@@ -431,6 +459,10 @@ func (s *Server) baitHookAssignments(ctx context.Context, rod string, comps map[
 // 不写，交给 baitHookAssignments 在读时按结构配对补算。
 func (s *Server) rememberMountedBaitHook(ctx context.Context, rod, bait, previousHook string, category, ordinal int64) error {
 	comps := s.storedRigComponents(ctx, rod)
+	if s.rigTypeForWrite(ctx, rod) == 57 {
+		_, err := s.baitHookAssignments(ctx, rod, comps, false)
+		return err
+	}
 	hook := ""
 	hooks := rigCompKeysOfCategory(comps, catHook)
 	for _, key := range hooks {
@@ -906,6 +938,17 @@ func (s *Server) reloadBaitForCast(ctx context.Context, uid int64, rod string) (
 		} else {
 			_, occupied = comps[rigCompKey(catBait, ordinal)]
 		}
+		mountIndex := 350 + mountOrdinal
+		if rigType == 57 {
+			_, hook, _ := rigCompKeyForGUID(comps, request.HookGUID)
+			mountIndex = hook.Extra + 50
+			for _, comp := range comps {
+				if (comp.Category == catLure || comp.Category == catBait) && comp.Extra == mountIndex {
+					occupied = true
+					break
+				}
+			}
+		}
 		if occupied {
 			if _, err := s.DB.SQL.ExecContext(ctx, `DELETE FROM rod_setting WHERE guid=? AND key=?`, rod, key); err != nil {
 				return out, err
@@ -938,7 +981,7 @@ func (s *Server) reloadBaitForCast(ctx context.Context, uid int64, rod string) (
 			if baitQuantity(row) <= 0 {
 				continue
 			}
-			result := s.rigSetComponent(ctx, uid, rod, 27, guid, 350+mountOrdinal, rigSetOpts{ParentType: familyRod, EnforceCategory: true, SplitStack: true, KeepRebait: true})
+			result := s.rigSetComponent(ctx, uid, rod, catBait, guid, mountIndex, rigSetOpts{ParentType: familyRod, EnforceCategory: true, SplitStack: true, KeepRebait: true})
 			if result.Rejected || result.MountedGUID == "" {
 				return out, fmt.Errorf("自动补饵失败")
 			}

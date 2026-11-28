@@ -36,6 +36,8 @@ il2csharp_full
 tools/*
 !tools/*.ps1
 !tools/*.py
+!tools/norway_map_hooks.asm
+!tools/norway_map_glass.c
 !tools/genwire/
 !tools/doccheck/
 
@@ -45,3 +47,5 @@ tools/*
 # 镜像内的预置 Docker 配置
 !/docker/config.yaml
 /docker/.env
+
+!tools/catalogcodec/

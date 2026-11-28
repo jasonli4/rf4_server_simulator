@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"rf4server/internal/config"
+	"rf4server/internal/gameserver"
 	"rf4server/internal/logging"
 )
 
@@ -95,6 +96,9 @@ func TestBaitPrefsAPI(t *testing.T) {
 	}
 
 	roach := find("c.roach")
+	if _, ok := roach["specific_bait"]; ok {
+		t.Fatal("默认关闭时不应返回专属鱼饵")
+	}
 	if roach["has_rule"] != true {
 		t.Fatal("常见拟鲤 应命中规则表")
 	}
@@ -109,6 +113,43 @@ func TestBaitPrefsAPI(t *testing.T) {
 	}
 	if roach["in_strict"] != true {
 		t.Fatal("有规则的鱼严格模式应可咬")
+	}
+	bait := gameserver.SpecificBaitForSpecies("c.roach")
+	mustExec(`INSERT INTO item_def(numeric_id,item_id,category) VALUES(900001,?,27)`, bait)
+	mustExec(`INSERT INTO item_catalog(item_id,name_zh) VALUES(?, '甜玉米 14')`, bait)
+	mustExec(`INSERT INTO species_weight(fish_key) VALUES('roach')`)
+	set := func(value string) int {
+		t.Helper()
+		r, err := http.NewRequest("POST", base+"/api/tunables", strings.NewReader(`{"key":"`+gameserver.SpeciesSpecificBaitsKey+`","value":"`+value+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+	if set("2") != http.StatusBadRequest || set("1") != http.StatusOK {
+		t.Fatal("专属鱼饵开关校验或保存失败")
+	}
+	all, _ := get("/api/bait/prefs?q=roach")["rows"].([]any)
+	if len(all) != 2 {
+		t.Fatalf("查询未包含无水域名册的鱼种: %v", all)
+	}
+	dedicated, _ := all[0].(map[string]any)["specific_bait"].(map[string]any)
+	if dedicated["id"] != bait || dedicated["name"] != "甜玉米 14" {
+		t.Fatalf("专属鱼饵查询返回错误: %v", dedicated)
+	}
+	if set("0") != http.StatusOK {
+		t.Fatal("关闭专属鱼饵失败")
+	}
+	filtered := get("/api/bait/prefs?q=roach")["rows"].([]any)
+	if _, exists := filtered[0].(map[string]any)["specific_bait"]; exists || len(filtered) != 1 {
+		t.Fatalf("关闭后仍返回专属鱼饵数据: %v", filtered)
 	}
 
 	cod := find("atl_cod")

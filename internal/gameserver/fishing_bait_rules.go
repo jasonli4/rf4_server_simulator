@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,17 +16,142 @@ import (
 //go:embed fishing_bait_rules.txt
 var fishBaitRuleText string
 
+//go:embed assets/exclusive_bait_species.json
+var exclusiveBaitSpeciesJSON []byte
+
+//go:embed assets/species_specific_baits.json
+var speciesSpecificBaitsJSON []byte
+
+const SpeciesSpecificBaitsKey = "fish_specific_baits_enabled"
+
+var (
+	exclusiveBaitSpecies  = loadBaitSpecies(exclusiveBaitSpeciesJSON)
+	speciesSpecificBaits  = loadBaitSpecies(speciesSpecificBaitsJSON)
+	specificBaitBySpecies = func() map[string]string {
+		bySpecies := make(map[string]string, len(exclusiveBaitSpecies)+len(speciesSpecificBaits))
+		for _, catalog := range []map[string]string{exclusiveBaitSpecies, speciesSpecificBaits} {
+			for bait, fish := range catalog {
+				bySpecies[fish] = bait
+			}
+		}
+		return bySpecies
+	}()
+)
+
+func loadBaitSpecies(data []byte) map[string]string {
+	var rules map[string]string
+	if err := json.Unmarshal(data, &rules); err != nil {
+		panic("invalid exclusive bait species catalog: " + err.Error())
+	}
+	return rules
+}
+
+// SpecificBaitForSpecies exposes the same item ID used in fishing rolls.
+func SpecificBaitForSpecies(fish string) string { return specificBaitBySpecies[fish] }
+
+func exclusiveBaitTarget(bait string, enabled bool) string {
+	if target := exclusiveBaitSpecies[bait]; target != "" {
+		return target
+	}
+	if enabled {
+		return speciesSpecificBaits[bait]
+	}
+	return ""
+}
+
+func (s *Server) specificBaitTarget(baits []string) (target string, matched bool) {
+	if s.tunableF(SpeciesSpecificBaitsKey, 0) != 1 {
+		return "", false
+	}
+	for _, bait := range baits {
+		if species := exclusiveBaitTarget(bait, true); species != "" {
+			if matched && target != species {
+				return "", true
+			}
+			target, matched = species, true
+		}
+	}
+	return target, matched
+}
+
+func (s *Server) specificBaitOnRig(ctx context.Context, rod string) bool {
+	if s.tunableF(SpeciesSpecificBaitsKey, 0) != 1 {
+		return false
+	}
+	for _, hook := range s.baitedHookSets(ctx, rod) {
+		if target, _ := s.specificBaitTarget(hook.baits); target != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// The dedicated bait picks the species. Fish size and grade still use the
+// static catalog, and the caller carries the actual hook and bait GUIDs.
+func (s *Server) rollSpecificBaitFish(target string, bonus fishingSkillBonus, c fishRollContext) *RolledFish {
+	if target == "" || s.DB == nil {
+		return nil
+	}
+	ctx := s.dbCtx()
+	scale := s.tunableF("fish_weight_scale", 1)
+	if scale <= 0 {
+		scale = 1
+	}
+	c.forRig, c.specificBait = false, true
+	if c.query != nil {
+		s.captureFishQuery([]string{target}, []float64{1}, nil, false, bonus, c, true, func(key string) fishWeightLaw {
+			return s.weightLawDB(ctx, key, 1, scale, 0, c)
+		})
+		return nil
+	}
+	sample := func() float64 { return float64(s.sampleWeightDB(ctx, target, 1, scale, 0, c)) }
+	weight := int64(applyTrophyLuck(sample(), bonus.TrophyLuck, sample))
+	if weight <= 0 {
+		return nil
+	}
+	lk, lp := s.cachedSpeciesLengthKP(ctx, c, target)
+	grade := s.rollGradeForRoll(ctx, target, weight, c)
+	return &RolledFish{FishGUID: newFishGUID(), Species: target, Grade: grade, WeightG: weight,
+		LengthM:     roundTo(speciesLengthM(target, lk, lp, float64(weight)), 5),
+		BiteQuality: "solid", HookHoldP: 1, LuckProtected: grade >= 4}
+}
+
+// filterExclusiveBaitSpecies applies item-specific restrictions to the baits
+// on the selected hook. Bait preference weights cannot override exclusivity.
+func filterExclusiveBaitSpecies(baits, keys []string, weights []float64, enabled bool) ([]string, []float64) {
+	target := ""
+	for _, bait := range baits {
+		species := exclusiveBaitTarget(bait, enabled)
+		if species == "" {
+			continue
+		}
+		if target != "" && target != species {
+			return nil, nil
+		}
+		target = species
+	}
+	if target == "" {
+		return keys, weights
+	}
+	for i, key := range keys {
+		if key == target && weights[i] > 0 {
+			return []string{key}, []float64{weights[i]}
+		}
+	}
+	return nil, nil
+}
+
 type fishBaitRule struct {
 	allow, deny []string
 	bottomOnly  []string
 	condition   string
-	// 攻略前置条件里可核对的部分：海图区号列表（chartAny 表示只要求
+	// 攻略前置条件里可核对的部分：纸地图坑号列表（chartAny 表示只要求
 	// “在海图上，区域不限”），以及顺水漂流、jig 阶梯、饵在水中运动三个动作要求。
-	chartZones []int
-	chartAny   bool
-	needDrift  bool
-	needJig    bool
-	needMotion bool
+	chartGrounds []int
+	chartAny     bool
+	needDrift    bool
+	needJig      bool
+	needMotion   bool
 	// needBoat 表示攻略要求“使用有效船票并已上船”。
 	needBoat bool
 	// jigOrMotion 用于“出现 jig 阶梯，或采用路亚钓法且已上船、饵在水中运动”
@@ -83,7 +209,7 @@ func ExportedBaitRuleCount() int { return len(fishBaitRules) }
 // 海图区号、顺水漂流、jig 阶梯、饵在水中运动、已上船。
 // 内置规则与后台覆盖共用同一套解析，避免两条路径判定不一致。
 func (r *fishBaitRule) deriveConditionFlags() {
-	r.chartZones, r.chartAny = fishChartCondition(r.condition)
+	r.chartGrounds, r.chartAny = fishChartCondition(r.condition)
 	r.needDrift = strings.Contains(r.condition, "顺水漂流")
 	needJig := strings.Contains(r.condition, "jig阶梯")
 	needMotion := strings.Contains(r.condition, "饵在水中运动")
@@ -403,8 +529,7 @@ func (s *Server) filterFishBaitSet(loc string, ids []string, keys []string, weig
 	return outKeys, outWeights
 }
 
-// fishChartCondition 解析攻略里的海图前置条件：“海图120号区域”给出区号列表，
-// “海图，区域不限”只要求当前在海图上。区号数字与客户端水域 systemID 编号同源。
+// fishChartCondition 解析攻略里的纸地图坑号。“海图，区域不限”只要求在海图上。
 func fishChartCondition(condition string) ([]int, bool) {
 	if !strings.Contains(condition, "海图") {
 		return nil, false
@@ -432,22 +557,15 @@ func fishChartCondition(condition string) ([]int, bool) {
 // 定位的抛竿落点，拟饵动作条件要有钓组动作上报。天然饵不套用“使用拟饵时”的
 // 动作和船条件；拿不到证据时保持中性，避免把没有对应上报的钓法一律判成不合格。
 func ruleConditionAllows(r fishBaitRule, c fishRollContext) bool {
-	if r.chartAny || len(r.chartZones) > 0 {
+	if r.chartAny || len(r.chartGrounds) > 0 {
 		if c.runtime == nil {
 			return true
 		}
 		if !c.runtime.chartKnown {
 			return false
 		}
-		if len(r.chartZones) > 0 && c.runtime.zoneKnown {
-			inside := false
-			for _, zone := range r.chartZones {
-				if zone == c.runtime.zone {
-					inside = true
-					break
-				}
-			}
-			if !inside {
+		if len(r.chartGrounds) > 0 && c.runtime.zoneKnown {
+			if !slices.Contains(r.chartGrounds, norwayFishingGround(c.runtime.zone)) {
 				return false
 			}
 		}

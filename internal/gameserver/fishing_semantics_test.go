@@ -724,6 +724,19 @@ func TestFishingStepInWaterEvidenceByRigFamily(t *testing.T) {
 		t.Fatalf("海钓 0x400000 底层内移动应入水")
 	}
 
+	for _, anim := range []uint64{0x800000, 0x880000, 0xA00000} {
+		cast(57) // rig_MarineBottomPaternoster
+		step(anim)
+		if inWater, needBite, armed := state(); !inWater || needBite || !armed {
+			t.Fatalf("链斗式海钓 0x%X 应确认入水并补排: in_water=%v need_bite=%v armed=%v", anim, inWater, needBite, armed)
+		}
+	}
+	cast(57)
+	step(0)
+	if inWater, needBite, _ := state(); inWater || !needBite {
+		t.Fatal("链斗式海钓 0x0 不构成入水证据")
+	}
+
 	cast(5) // rig_Lure
 	step(0)
 	if inWater, needBite, _ := state(); inWater || !needBite {

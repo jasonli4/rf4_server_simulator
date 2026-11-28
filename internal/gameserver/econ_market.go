@@ -1953,6 +1953,9 @@ func (s *Server) wearRigForCatch(ctx context.Context, rigGUID string) {
 		if err != nil || row == nil {
 			continue
 		}
+		if wearProtectedTackle[row.ItemID] {
+			continue
+		}
 		newD := math.Max(0.0, row.Durability-amount)
 		if math.Abs(newD-row.Durability) < 1e-9 {
 			continue

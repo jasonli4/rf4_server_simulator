@@ -50,6 +50,9 @@ func (s *Server) captureFishQuery(keys []string, weights []float64, interests ma
 		if strict || s.tunableF("fish_weather_enabled", 0) == 1 {
 			p = math.Min(.95, p)
 		}
+		if c.specificBait {
+			p = 1
+		}
 		q.chance = p * q.selection * q.acceptance * q.gradeShare
 		if q.regional {
 			q.biteProbability = p

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"rf4server/internal/fishmaps"
 	"rf4server/internal/proto"
 )
 
@@ -103,6 +104,7 @@ func formatFishQueryReply(fishName string, result *FishQueryResponse) string {
 	lines := []string{result.Plans[0].MapName + " · " + fishName}
 	reference := ""
 	uniform := false
+	specific := false
 	for i, plan := range result.Plans[:min(3, len(result.Plans))] {
 		method := fishQueryMethodLabel(plan)
 		if plan.Action == "drift" {
@@ -115,7 +117,14 @@ func formatFishQueryReply(fishName string, result *FishQueryResponse) string {
 			lines = append(lines, "   "+formatFishQueryRegion(*plan.Region))
 		} else if plan.X != nil && plan.Z != nil {
 			point := fmt.Sprintf("   世界落点 X %.1f / Z %.1f", *plan.X, *plan.Z)
-			if plan.Zone > 0 {
+			if sonarChartLevel(plan.Map) {
+				point = fmt.Sprintf("   地图坐标 %.0f:%.0f", *plan.X/5, (*plan.Z-fishmaps.SeaOriginZ)/5)
+			} else if scene, ok := fishmaps.Scenes[plan.Map]; ok {
+				point = fmt.Sprintf("   地图坐标 %.0f:%.0f", (*plan.X-scene.OriginX)/5, (*plan.Z-scene.OriginZ)/5)
+			}
+			if ground := norwayFishingGround(plan.Zone); ground > 0 {
+				point += fmt.Sprintf("（%d坑，声呐格%d）", ground, plan.Zone)
+			} else if plan.Zone > 0 {
 				point += fmt.Sprintf("（海图区%d）", plan.Zone)
 			}
 			lines = append(lines, point)
@@ -123,12 +132,16 @@ func formatFishQueryReply(fishName string, result *FishQueryResponse) string {
 			reference = plan.References[0].Coordinate
 		}
 		uniform = uniform || plan.CoordinateKind == "region_uniform"
+		specific = specific || plan.CoordinateKind == "specific_bait"
 	}
 	if reference != "" {
 		lines = append(lines, "攻略参考点："+reference+"（未参与概率计算）")
 	}
 	if uniform {
 		lines = append(lines, "鱼群分布未开启，不推荐区域。")
+	}
+	if specific {
+		lines = append(lines, "挂上专属饵即可，区域、钓组和钩型不限。")
 	}
 	lines = append(lines, "理论速率不计搏鱼、收鱼时间。")
 	return strings.Join(lines, "\n")

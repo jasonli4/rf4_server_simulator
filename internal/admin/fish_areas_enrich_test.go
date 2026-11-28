@@ -102,13 +102,13 @@ func TestFishAreasEnrichment(t *testing.T) {
 	if sea["texture"] != "maps/map_level_012_north_sea.webp" {
 		t.Fatalf("sea 行贴图名错误: %v", sea["texture"])
 	}
-	// 海图带客户端纸地图标定（SeaPaper）+ 显示原点偏移（游戏内显示 Z=世界Z/5+420）
+	// Paper-map projection and HUD display use the same sonar-grid origin.
 	seaCal, ok := sea["calibration"].(map[string]any)
 	if !ok {
 		t.Fatalf("sea 行应带纸地图标定: %v", sea["calibration"])
 	}
-	if seaCal["display_origin_z"] != float64(-2100) {
-		t.Fatalf("sea 行显示原点 z 应为 -2100: %v", seaCal["display_origin_z"])
+	if seaCal["display_origin_z"] != float64(-2000) || seaCal["origin_z"] != float64(-2000) {
+		t.Fatalf("sea map and HUD Z origins should both be -2000: %v", seaCal)
 	}
 	if p, ok := seaCal["paper"].(map[string]any); !ok || p["scale"] != float64(0.38) {
 		t.Fatalf("sea 行纸图标定错误: %v", seaCal["paper"])

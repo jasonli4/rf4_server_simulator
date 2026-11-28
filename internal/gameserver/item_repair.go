@@ -356,6 +356,13 @@ func (s *Server) RepairItemPhysics(ctx context.Context) error {
 				rowChanged = true
 			}
 		}
+		if s.restoreCustomTackleWear(ctx, it, fields) {
+			rowChanged = true
+			// Reel strength is derived from the saved bearing snapshot.
+			if it.FieldsJSON, err = FieldsToJSON(fields); err != nil {
+				return fmt.Errorf("物品物理状态修复：恢复定制钓具耐久 %s: %w", guid, err)
+			}
+		}
 		if s.canonicalizeItemPhysicalFields(ctx, it, fields) {
 			rowChanged = true
 		}

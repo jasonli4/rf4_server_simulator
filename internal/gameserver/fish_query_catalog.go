@@ -32,7 +32,7 @@ func (s *Server) fishQueryMaps(ctx context.Context, req FishQueryRequest, c fish
 			return nil, fmt.Errorf("不支持的地图")
 		}
 		_, supported := fishQueryRegionScenes[req.Map]
-		if req.X == nil && !sonarChartLevel(req.Map) && !supported {
+		if !c.specificBait && req.X == nil && !sonarChartLevel(req.Map) && !supported {
 			return nil, fmt.Errorf("%w：%s", errFishQueryRegionMapUnsupported, names[req.Map])
 		}
 	}
@@ -48,6 +48,15 @@ func (s *Server) fishQueryMaps(ctx context.Context, req FishQueryRequest, c fish
 	var result []fishQueryMap
 	for _, key := range keys {
 		if req.Map != "" && req.Map != key {
+			continue
+		}
+		if c.specificBait {
+			zone := 0
+			if req.X != nil {
+				zone, _ = sonarZoneForPoint(key, *req.X, *req.Z)
+			}
+			result = append(result, fishQueryMap{id: key, name: names[key], scene: key,
+				points: []fishQueryPoint{{x: req.X, z: req.Z, zone: zone, kind: "specific_bait"}}})
 			continue
 		}
 		statLoc := s.cachedResolveStatLoc(ctx, c, key)
@@ -147,18 +156,24 @@ func (s *Server) fishQueryMaps(ctx context.Context, req FishQueryRequest, c fish
 				}
 			}
 			nameMap, _ := s.cachedFishNames(ctx, c)
-			rule := fishBaitRules[ruleName(nameMap[req.Fish])]
-			for _, zone := range rule.chartZones {
-				priority[zone] += 1000
+			rule, _ := s.resolveBaitRule(ctx, nameMap[req.Fish])
+			for _, ground := range rule.chartGrounds {
+				priority[ground] += 1000
 			}
 			for _, p := range byZone {
 				loc.points = append(loc.points, p)
 			}
 			sort.Slice(loc.points, func(i, j int) bool {
-				if priority[loc.points[i].zone] != priority[loc.points[j].zone] {
-					return priority[loc.points[i].zone] > priority[loc.points[j].zone]
+				left, right := loc.points[i].zone, loc.points[j].zone
+				leftPriority := priority[norwayFishingGround(left)]
+				rightPriority := priority[norwayFishingGround(right)]
+				if leftPriority != rightPriority {
+					return leftPriority > rightPriority
 				}
-				return loc.points[i].zone < loc.points[j].zone
+				if norwayFishingGroundCenter(left) != norwayFishingGroundCenter(right) {
+					return norwayFishingGroundCenter(left)
+				}
+				return left < right
 			})
 			if len(loc.points) > 6 {
 				loc.points = loc.points[:6]
@@ -199,11 +214,16 @@ func (s *Server) fishQueryMaps(ctx context.Context, req FishQueryRequest, c fish
 func (s *Server) fishQueryBaits(ctx context.Context, req FishQueryRequest, c fishRollContext, flags map[string]float64) ([]fishQueryBait, int, error) {
 	// Shortlist by target-specific evidence before loading the other species'
 	// tiers. Exact production probabilities are calculated for this bounded set.
+	specificEnabled := flags[SpeciesSpecificBaitsKey] == 1
+	dedicated := SpecificBaitForSpecies(req.Fish)
+	if exclusiveBaitTarget(dedicated, specificEnabled) != req.Fish {
+		dedicated = ""
+	}
 	rows, err := s.DB.SQL.QueryContext(ctx, `SELECT d.item_id,COALESCE(NULLIF(c.name_zh,''),NULLIF(c.name,''),d.item_id),d.category
 		FROM item_def d LEFT JOIN item_catalog c ON c.item_id=d.item_id
 		LEFT JOIN companion_bait_fish b ON b.bait_id=d.item_id AND b.fish_key=?
 		WHERE d.category IN (17,27) AND (?='' OR d.item_id=?)
-		ORDER BY COALESCE(b.tier,0) DESC,COALESCE(b.evidence,0) DESC,d.item_id`, req.Fish, req.Bait, req.Bait)
+		ORDER BY (d.item_id=?) DESC,COALESCE(b.tier,0) DESC,COALESCE(b.evidence,0) DESC,d.item_id`, req.Fish, req.Bait, req.Bait, dedicated)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -215,9 +235,12 @@ func (s *Server) fishQueryBaits(ctx context.Context, req FishQueryRequest, c fis
 			return nil, 0, err
 		}
 		bait.equivalents = 1
-		if req.Bait == "" || req.Bait == bait.id {
-			all = append(all, bait)
+		if req.Bait == "" {
+			if target := exclusiveBaitTarget(bait.id, specificEnabled); target != "" && target != req.Fish {
+				continue
+			}
 		}
+		all = append(all, bait)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -254,7 +277,7 @@ func (s *Server) fishQueryBaits(ctx context.Context, req FishQueryRequest, c fis
 		}
 		sort.Strings(keys)
 		var signature strings.Builder
-		fmt.Fprintf(&signature, "%d/%t", bait.category, tiers != nil)
+		fmt.Fprintf(&signature, "%d/%t/%t", bait.category, tiers != nil, bait.id == dedicated)
 		for _, key := range keys {
 			fmt.Fprintf(&signature, "/%s:%d", key, tiers[key])
 		}

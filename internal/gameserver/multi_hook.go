@@ -249,15 +249,19 @@ func (s *Server) rollExtraFishForRig(ctx context.Context, uid int64, gearGUID, l
 			continue
 		}
 		selected := spec
-		if !s.applyBaitedHookSpec(ctx, group, &selected) {
-			continue
-		}
-		capKg, ok := extraFishCapKg(cfg, budget, usedKg, outKg, len(out)+1)
-		if !ok {
-			break
-		}
-		if own := s.fishWeightCapKg(selected); own > 0 && (capKg <= 0 || own < capKg) {
-			capKg = own
+		capKg := 0.0
+		if _, matched := s.specificBaitTarget(group.baits); !matched {
+			if !s.applyBaitedHookSpec(ctx, group, &selected) {
+				continue
+			}
+			var ok bool
+			capKg, ok = extraFishCapKg(cfg, budget, usedKg, outKg, len(out)+1)
+			if !ok {
+				continue
+			}
+			if own := s.fishWeightCapKg(selected); own > 0 && (capKg <= 0 || own < capKg) {
+				capKg = own
+			}
 		}
 		cc := c
 		cc.baits = group.baits

@@ -176,7 +176,7 @@ var rigSlotTemplates = map[int64][]rigSlotTemplate{
 		{[]int64{13}, 150}, {[]int64{12}, 250},
 		{[]int64{13}, 151}, {[]int64{12}, 251},
 		{[]int64{13}, 152}, {[]int64{12}, 252},
-		{[]int64{17}, 300}, {[]int64{17}, 301}, {[]int64{17}, 302},
+		{[]int64{catLure, catBait}, 300}, {[]int64{catLure, catBait}, 301}, {[]int64{catLure, catBait}, 302},
 		{[]int64{17}, 325}, {[]int64{17}, 326}, {[]int64{17}, 327}},
 	58: {{[]int64{13}, 175}, {[]int64{29}, 200}, {[]int64{13}, 150}, {[]int64{12}, 250}},
 	59: {{[]int64{13}, 175}, {[]int64{29}, 200}, {[]int64{13}, 150}, {[]int64{12}, 250}, {[]int64{12}, 251}, {[]int64{12}, 252}},
@@ -463,7 +463,7 @@ func canonicalIndex(category, clientIndex int64, rigType int64) int64 {
 // canonicalIndexForOrdinal 返回同品类第 ordinal 个实例的规范索引。
 // 合法客户端索引优先，否则使用模板中对应序号的槽。
 func canonicalIndexForOrdinal(category, clientIndex, rigType, ordinal int64) int64 {
-	if category == 27 {
+	if category == catBait && rigType != 57 {
 		if ordinal == 1 && len(slotIndicesFor(rigType, catHook)) <= 1 {
 			return 351
 		}
@@ -774,7 +774,19 @@ func (s *Server) reconcileRigProjection(ctx context.Context, rodGUID string, col
 	stored := fields[idx].Val
 	name, rigType, _ := rigIdentity(stored)
 	comps := rigCompsOf(stored)
-	if s.dedupeRigComponents(ctx, row.UID, rodGUID, rigType, comps, collect...) {
+	changed := s.dedupeRigComponents(ctx, row.UID, rodGUID, rigType, comps, collect...)
+	if rigType == 57 {
+		for _, key := range rigCompKeysOfCategory(comps, catBait) {
+			c := comps[key]
+			index := canonicalIndexForOrdinal(catBait, c.Extra, rigType, c.Ordinal)
+			if c.Extra != index {
+				c.Extra = index
+				comps[key] = c
+				changed = true
+			}
+		}
+	}
+	if changed {
 		depth := rigDepthOf(stored, defaultDepthFor(name, rigType))
 		fields[idx].Val = buildRig153Like(stored, name, rigType, comps, depth, rigClipOf(stored))
 		s.saveItemFields(ctx, row, fields)
@@ -1462,8 +1474,17 @@ func (s *Server) rigSetComponent(ctx context.Context, uid int64, parentGUID stri
 	res.Released = released
 	res.UpdatedTrees = append(res.UpdatedTrees, releasedReturnTrees(released)...)
 	_ = s.DB.SetItemRigLink(ctx, itemGUID, parentGUID, slot)
-	if slot == 27 && !opts.KeepRebait {
-		_, _ = s.DB.SQL.ExecContext(ctx, `DELETE FROM rod_setting WHERE guid=? AND key=?`, parentGUID, fmt.Sprintf("rebait:%d", ordinal))
+	if slot == catBait && !opts.KeepRebait {
+		rebaitOrdinal := ordinal
+		if s.rigTypeForWrite(ctx, parentGUID) == 57 {
+			for key, comp := range s.storedRigComponents(ctx, parentGUID) {
+				if comp.Category == catHook && comp.Extra+50 == extra {
+					rebaitOrdinal = rigCompOrdinal(key)
+					break
+				}
+			}
+		}
+		_, _ = s.DB.SQL.ExecContext(ctx, `DELETE FROM rod_setting WHERE guid=? AND key=?`, parentGUID, fmt.Sprintf("rebait:%d", rebaitOrdinal))
 	}
 
 	if slot == catBait || slot == catLure {
@@ -1510,6 +1531,11 @@ func (s *Server) rigSetComponent(ctx context.Context, uid int64, parentGUID stri
 	// released 中的普通物品必须保留在最终更新段，供 800 快照 f1 通知客户端
 	// 已退回背包；不能用局部 updated 覆盖前面并入的退回树。
 	res.UpdatedTrees = append(updated, releasedReturnTrees(released)...)
+	for _, rel := range released {
+		if !rel.Returned {
+			removed = append(removed, rel.GUID)
+		}
+	}
 	res.RemovedGUIDs = removed
 	return res
 }
@@ -1554,15 +1580,16 @@ func (s *Server) rigSetTarget(ctx context.Context, parentGUID string, slot int64
 		}
 		return 0, ""
 	}
-	// 天然饵只有显式第二饵位才组成双饵；普通换饵仍替换第一饵。
-	if slot == 27 {
+	rt := s.rigTypeForWrite(ctx, parentGUID)
+	// 链斗式的海饵与拟饵共用三个客户端槽位，按显式索引装配。
+	// 其他钓组仅在请求指定第二饵位时组成双饵。
+	if slot == catBait && rt != 57 {
 		ordinal := int64(0)
-		if slotCount := int64(baitSlotCount(s.rigTypeForWrite(ctx, parentGUID))); extra > 350 && extra < 350+slotCount {
+		if slotCount := int64(baitSlotCount(rt)); extra > 350 && extra < 350+slotCount {
 			ordinal = extra - 350
 		}
 		return ordinal, comps[rigCompKey(slot, ordinal)].GUID
 	}
-	rt := s.rigTypeForWrite(ctx, parentGUID)
 	idxs := uniqueIndices(slotIndicesFor(rt, slot))
 	limit := len(idxs)
 	if slot == catLure && limit < 2 {

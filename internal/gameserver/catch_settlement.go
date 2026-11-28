@@ -66,7 +66,7 @@ func (s *Server) prepareCatchWear(ctx context.Context, uid int64, rigGUID string
 			return fmt.Errorf("钓组物品不属于当前玩家")
 		}
 		amount := wearPerCatch[key]
-		if row == nil || amount <= 0 || row.Durability <= 0 {
+		if row == nil || wearProtectedTackle[row.ItemID] || amount <= 0 || row.Durability <= 0 {
 			return nil
 		}
 		durability := math.Max(0, row.Durability-amount)

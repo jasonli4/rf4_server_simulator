@@ -342,18 +342,18 @@ const rigAnimInWaterMask = 0x200 | 0x400 | 0x800 | 0x1000
 // 14/3 证据兜底（见 hFishingFall）。
 const rigAnimDiveBit uint32 = 0x80000
 
-// rigAnimLureSinkMask 是路亚族（含海钓铁板 50-54）下沉/底层运动的动画位：
+// rigAnimSinkMask 是路亚和海钓下沉/底层运动的动画位：
 // 0x80000 VerticalDive、0x800000 底上移动（枚举表 DEV 标签实为铁板下沉期的
 // 真实动画位）、0x400000 MotionInBottomLayer。官方抓包海钓流（loc12）下沉相位
 // 0x800000/0x880000/0x80000 持续 14~26 秒且不含基础位；2026-11-13 实机实测
 // 海钓的 14/3 迟至铁板触底才上报（深水下沉 26 秒无口），因此路亚族的下沉期
-// 必须由 f5 位本身构成入水证据。
-const rigAnimLureSinkMask uint32 = 0x80000 | 0x800000 | 0x400000
+// 必须由 f5 位本身构成入水证据。链斗式海钓也会上报同一组下沉位。
+const rigAnimSinkMask uint32 = 0x80000 | 0x800000 | 0x400000
 
 // rigAnimInWater 判断 14/7 动画位是否构成“钓组在水中”的证据。
 // 基础位族之外：浮钓接受顺流 0x40 与下沉 0x80000（官方抓包浮子流中顺流杆
 // 连续上报 0x40/0x2040 达 28~64 秒且不含基础位，官方服照常派鱼；同序列在旧
-// 掩码下会卡死 NeedBite）；路亚族接受下沉/底层位（海钓铁板 26 秒下沉期无
+// 掩码下会卡死 NeedBite）；路亚和海钓接受下沉/底层位（海钓铁板 26 秒下沉期无
 // 基础位、14/3 触底才来，淡水路亚下沉同样依赖）。0x0 仍不是证据，挡岸上抛竿。
 func rigAnimInWater(anim uint32, rigType int64) bool {
 	if anim&rigAnimInWaterMask != 0 {
@@ -362,8 +362,8 @@ func rigAnimInWater(anim uint32, rigType int64) bool {
 	if floatRigTypes[rigType] {
 		return anim&(lureMotionDriftBit|rigAnimDiveBit) != 0
 	}
-	if rigTypeLureFamily[rigType] {
-		return anim&rigAnimLureSinkMask != 0
+	if rigTypeLureFamily[rigType] || marineRigType(rigType) {
+		return anim&rigAnimSinkMask != 0
 	}
 	return false
 }
@@ -1189,12 +1189,25 @@ func (s *Server) rollFishForRig(ctx context.Context, uid int64, gearGUID, loc, b
 		}
 		c.baits = s.currentBaits(ctx, gearGUID)
 	}
+	groups := s.baitedHookSets(ctx, gearGUID)
+	rand.Shuffle(len(groups), func(i, j int) { groups[i], groups[j] = groups[j], groups[i] })
+	for _, group := range groups {
+		if target, _ := s.specificBaitTarget(group.baits); target != "" {
+			if f := s.rollSpecificBaitFish(target, bonus, c); f != nil {
+				f.HookGUID = group.hookGUID
+				f.BaitGUIDs, f.BaitsKnown = strings.Join(group.baitGUIDs, " "), true
+				return f
+			}
+		}
+	}
 	if s.tunableF("fish_weather_enabled", 0) == 1 && s.weatherRigBroken(ctx, uid, gearGUID) {
 		return nil
 	}
 	capKg, ids, weakest := s.gearWeightCapForRig(ctx, uid, gearGUID)
-	groups := s.baitedHookSets(ctx, gearGUID)
 	if len(groups) == 0 {
+		if _, matched := s.specificBaitTarget(c.baits); matched && gearGUID != "" {
+			return nil // No mounted hook to identify in the client bite push.
+		}
 		rigType := int64(0)
 		hookPositions := 1
 		if s.DB != nil && gearGUID != "" {
@@ -1221,7 +1234,6 @@ func (s *Server) rollFishForRig(ctx context.Context, uid int64, gearGUID, loc, b
 		return s.rollFishWithRules(loc, bait, capKg, bonus, c)
 	}
 	spec := s.loadGearSpecForRig(ctx, ids, gearGUID)
-	rand.Shuffle(len(groups), func(i, j int) { groups[i], groups[j] = groups[j], groups[i] })
 	for _, group := range groups {
 		selected := spec
 		if !s.applyBaitedHookSpec(ctx, group, &selected) {
@@ -1243,6 +1255,9 @@ func (s *Server) rollFishWithRules(loc, bait string, gearCapKg float64, bonus fi
 	c := rollContext(contexts)
 	if c.baits == nil {
 		c.baits = []string{bait}
+	}
+	if target, matched := s.specificBaitTarget(c.baits); matched {
+		return s.rollSpecificBaitFish(target, bonus, c)
 	}
 	// 硬性鱼口门剔空本图名册时置位：这种杆必须空竿重排，不能落到
 	// 内置鱼池兜底去捞不属于本图的鱼。
@@ -1342,6 +1357,14 @@ func (s *Server) rollFishFromDBWithRules(loc, bait string, gearCapKg float64, bo
 		if c.emptyReason != nil {
 			*c.emptyReason = reason
 		}
+	}
+	keys, wts = filterExclusiveBaitSpecies(c.baits, keys, wts, false)
+	if len(keys) == 0 {
+		markEmpty("专属鱼饵与当前水域的可用鱼种不匹配")
+		if c.gateBlocked != nil {
+			*c.gateBlocked = true
+		}
+		return nil
 	}
 	if gate := s.biteGateConfig(); gate.enabled {
 		keys, wts = s.applyBiteGates(cctx, keys, wts, c, gate, statLoc)
@@ -1885,6 +1908,7 @@ func (s *Server) rollFishPoolsWithRules(loc string, gearCapKg float64, bonus fis
 		keys[i] = p.species
 		wts[i] = s.fishBiteEnvironmentWeight(s.dbCtx(), p.species, c)
 	}
+	keys, wts = filterExclusiveBaitSpecies(c.baits, keys, wts, false)
 	if gate := s.biteGateConfig(); gate.enabled {
 		keys, wts = s.applyBiteGates(s.dbCtx(), keys, wts, c, gate, "")
 		if len(keys) == 0 {
@@ -3068,7 +3092,7 @@ func (s *Server) onRodBiteTimerTicket(uid int64, st *FishState, ticket fishingTi
 	}
 	// 窝料死窝闸门：同一格子堆超过 15 份开始压开口率，22 份以上不排咬钩。
 	probability *= s.groundbaitBiteGate(s.dbCtx(), uid, st.Loc, x, z, hasPos, st.Spot, st.RigType)
-	if rand.Float64() >= probability {
+	if !s.specificBaitOnRig(s.dbCtx(), st.GearGuid) && rand.Float64() >= probability {
 		s.log.Info("鱼口未命中，继续等待", "rod", shortGUID(st.GearGuid), "rig_type", st.RigType)
 		s.emptyWeatherBiteLocked(sess, st, now)
 		st.mu.Unlock()
@@ -3113,6 +3137,7 @@ func (s *Server) onRodBiteTimerTicket(uid int64, st *FishState, ticket fishingTi
 		}
 		s.log.Info("本轮无符合条件的鱼，继续等待", "rod", shortGUID(st.GearGuid), "rig_type", st.RigType,
 			"x", math.Round(x), "z", math.Round(z), "网格", fishArea(st.Loc, rollC), "区域", zoneNote, "空因", reason,
+			"纸地图坑号", norwayFishingGroundForLoc(st.Loc),
 			"连续空轮", st.EmptyStreak)
 		s.emptyWeatherBiteLocked(sess, st, now)
 		st.mu.Unlock()

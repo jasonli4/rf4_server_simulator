@@ -274,7 +274,7 @@ type fishAreaCalibration struct {
 	Size    float64        `json:"size"`
 	Paper   *fishAreaPaper `json:"paper"`
 	// DisplayOriginX/Z 游戏内 HUD 显示坐标原点（显示=(世界−原点)/5）。内陆与 origin 相同；
-	// 挪威海游戏内显示 Z=世界Z/5+420（原点 z=-2100），与像素标定的世界原点分离
+	// 挪威海的纸地图和 HUD 共用 fishmaps.SeaOriginZ。
 	// （2026-11-14 实测：玩家在 198 区，游戏显示 469:349 ↔ 世界 (2345,-355)）。
 	DisplayOriginX float64 `json:"display_origin_x,omitempty"`
 	DisplayOriginZ float64 `json:"display_origin_z,omitempty"`
@@ -393,8 +393,8 @@ func (s *Server) handleFishAreas(w http.ResponseWriter, r *http.Request) {
 					item.MapKind = "sea"
 					if sp := fishmaps.SeaPaper; sp != nil && level == "level_012_north_sea" {
 						item.Calibration = &fishAreaCalibration{
-							OriginX: 0, OriginZ: 0, Size: 0,
-							DisplayOriginX: 0, DisplayOriginZ: -2100,
+							OriginX: 0, OriginZ: fishmaps.SeaOriginZ, Size: 0,
+							DisplayOriginX: 0, DisplayOriginZ: fishmaps.SeaOriginZ,
 							Paper: &fishAreaPaper{
 								OffsetX: sp.OffsetX, OffsetZ: sp.OffsetZ,
 								Scale: sp.Scale, Width: sp.Width, Height: sp.Height,

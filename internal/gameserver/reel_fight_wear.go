@@ -447,6 +447,12 @@ func (s *Server) applyFightReelWear(ctx context.Context, uid int64, w fightReelW
 	if err != nil || reel == nil || reel.UID != uid {
 		return false
 	}
+	if wearProtectedTackle[reel.ItemID] {
+		rodParts := s.applyRodStressWear(ctx, uid, w.rodGUID, counts)
+		w.leaderGUID = ""
+		s.applyLeaderStressWear(ctx, uid, &w, counts.StressSecs)
+		return len(rodParts) > 0 || w.leaderGUID != ""
+	}
 	fields, err := FieldsFromJSON(reel.FieldsJSON)
 	if err != nil {
 		return false
@@ -541,7 +547,7 @@ func (s *Server) applyRodStressWear(ctx context.Context, uid int64, rodGUID stri
 		return nil
 	}
 	row, err := s.DB.GetItemByGUID(ctx, rodGUID)
-	if err != nil || row == nil || row.UID != uid {
+	if err != nil || row == nil || row.UID != uid || wearProtectedTackle[row.ItemID] {
 		return nil
 	}
 	fields, err := FieldsFromJSON(row.FieldsJSON)
@@ -611,7 +617,7 @@ func (s *Server) applyLeaderStressWear(ctx context.Context, uid int64, w *fightR
 		return
 	}
 	row, err := s.DB.GetItemByGUID(ctx, leaderGUID)
-	if err != nil || row == nil || row.UID != uid || row.Durability <= 0 {
+	if err != nil || row == nil || row.UID != uid || row.Durability <= 0 || wearProtectedTackle[row.ItemID] {
 		return
 	}
 	rate := s.leaderStressWearPerSec()

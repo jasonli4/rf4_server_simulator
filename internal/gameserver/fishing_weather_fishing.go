@@ -62,25 +62,52 @@ func (s *Server) weatherBiteDelayFactor(st *FishState, weather fishingWeather, n
 	for species, weight := range weights {
 		keys, values = append(keys, species), append(values, weight)
 	}
-	if s.tunableF("fish_bait_rules_enabled", 0) == 1 {
-		baits := []string{st.Bait}
-		if s.DB != nil && st.GearGuid != "" {
+	baits := []string{st.Bait}
+	specificEnabled := s.tunableF(SpeciesSpecificBaitsKey, 0) == 1
+	var hookSets []baitedHookSet
+	if s.DB != nil && st.GearGuid != "" {
+		if specificEnabled {
+			hookSets = s.baitedHookSets(s.dbCtx(), st.GearGuid)
+		}
+		if len(hookSets) == 0 {
 			baits = s.currentBaits(s.dbCtx(), st.GearGuid)
 		}
-		keys, values = s.filterFishBaitSet(baitLoc, baits, keys, values, now, fishRollContext{rigType: st.RigType})
+	}
+	if len(hookSets) == 0 {
+		hookSets = []baitedHookSet{{baits: baits}}
 	}
 	rollCtx := fishRollContext{
 		rigType: st.RigType, depthCM: st.DepthCM, lureLayer: st.LureLayer,
-		lureAction: st.LureAction, now: now, weather: weather,
+		lureAction: st.LureAction, lureMask: st.LureMotionMask, now: now, weather: weather,
 		loc: st.Loc, spot: st.Spot, cache: newFishingRollCache(),
 	}
+	rollCtx.x, rollCtx.z, rollCtx.hasPos = st.CastPosX, st.CastPosZ, st.HasCastPos
+	if !rollCtx.hasPos {
+		rollCtx.x, rollCtx.z, rollCtx.hasPos = st.PosX, st.PosZ, st.HasPos
+	}
+	rollCtx.onBoat, rollCtx.boatKnown = st.onBoatLocked(now.Unix())
 	rollCtx.skill = st.Bonus
+	strict := s.tunableF("fish_bait_rules_enabled", 0) == 1
+	if strict {
+		s.prepareFishRollRuntime(s.dbCtx(), &rollCtx, baitLoc)
+	}
 	var total, active float64
-	for i, species := range keys {
-		weight := values[i]
-		if weight > 0 {
-			total += weight
-			active += weight * s.weatherFishActivity(species, rollCtx)
+	for _, hook := range hookSets {
+		if target, matched := s.specificBaitTarget(hook.baits); matched {
+			if target != "" {
+				return 1
+			}
+			continue
+		}
+		eligible, weights := filterExclusiveBaitSpecies(hook.baits, keys, values, false)
+		if strict {
+			eligible, weights = s.filterFishBaitSet(baitLoc, hook.baits, eligible, weights, now, rollCtx)
+		}
+		for i, species := range eligible {
+			if weight := weights[i]; weight > 0 {
+				total += weight
+				active += weight * s.weatherFishActivity(species, rollCtx)
+			}
 		}
 	}
 	if total <= 0 || active <= 0 {

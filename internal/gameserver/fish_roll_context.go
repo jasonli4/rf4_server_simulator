@@ -13,28 +13,29 @@ type fishRollContext struct {
 	loc    string
 	// uid 本次判鱼的玩家。窝料账本按 (uid, loc, 落点格子) 结算，
 	// 没有它就查不到窝。
-	uid        int64
-	now        time.Time
-	baits      []string
-	lureBait   bool
-	forRig     bool
-	depthCM    int64
-	lureLayer  float64
-	lureAction string
-	lureMask   uint32
-	lureSpeed  int64
-	weather    fishingWeather
-	rigType    int64
-	happyBite  float64
-	onBoat     bool
-	boatKnown  bool
-	biteRoll   func() float64
-	cache      *fishingRollCache
-	skill      fishingSkillBonus
-	spotEnv    fishSpotEnvironment
-	runtime    *fishRollRuntime
-	hook       gearPhysicsSpec
-	query      *fishQueryCapture
+	uid          int64
+	now          time.Time
+	baits        []string
+	lureBait     bool
+	forRig       bool
+	specificBait bool
+	depthCM      int64
+	lureLayer    float64
+	lureAction   string
+	lureMask     uint32
+	lureSpeed    int64
+	weather      fishingWeather
+	rigType      int64
+	happyBite    float64
+	onBoat       bool
+	boatKnown    bool
+	biteRoll     func() float64
+	cache        *fishingRollCache
+	skill        fishingSkillBonus
+	spotEnv      fishSpotEnvironment
+	runtime      *fishRollRuntime
+	hook         gearPhysicsSpec
+	query        *fishQueryCapture
 	// gateBlocked 由 rollFishWithRules 挂指针：硬性鱼口门把本图名册剔空时置位，
 	// 调用方据此跳过内置鱼池兜底——门拦下的杆就该空竿重排，不能从鱼池
 	// 捞出不属于本图的鱼。指针随值拷贝存活。

@@ -341,7 +341,7 @@ func TestLoadFishSpotPreferenceMatchesChartZone(t *testing.T) {
 	if _, err := db.SQL.Exec(seed); err != nil {
 		t.Fatal(err)
 	}
-	c := &fishRollContext{runtime: &fishRollRuntime{zoneKnown: true, zone: 120}}
+	c := &fishRollContext{runtime: &fishRollRuntime{zoneKnown: true, zone: 188}}
 	pref, hasData := srv.loadFishSpotPreference(context.Background(), "chart-zone-test", c)
 	if !hasData || pref["atl_cod"] <= 0 {
 		t.Fatalf("当前海图区号的观测没有生效: %v has=%v", pref, hasData)

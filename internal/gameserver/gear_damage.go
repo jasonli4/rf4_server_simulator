@@ -963,6 +963,9 @@ func (s *Server) damageReelSlipWear(ctx context.Context, uid int64, rodGUID, ree
 	if err != nil || reel == nil || reel.UID != uid {
 		return nil, sql.ErrNoRows
 	}
+	if wearProtectedTackle[reel.ItemID] {
+		return &gearBreakOutcome{KeepFight: true, UpdatedTrees: s.loadUpdatedTrees(ctx, []string{rodGUID, reelGUID})}, nil
+	}
 	before := reel.Durability
 	fields, err := FieldsFromJSON(reel.FieldsJSON)
 	if err != nil {

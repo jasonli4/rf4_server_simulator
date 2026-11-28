@@ -85,7 +85,7 @@ func (s *Server) prepareFishRollRuntime(ctx context.Context, c *fishRollContext,
 			c.runtime.sonarSystemID = c.loc
 		}
 		if c.runtime.chartKnown {
-			// 海图区号以客户端上报的 loc12_N 为权威（2026-11-14 实测：海钓 14/2
+			// 声呐网格号以客户端上报的 loc12_N 为权威（2026-11-14 实测：海钓 14/2
 			// 落点是客户端局部坐标，不是世界坐标，按坐标反查永不命中——玩家真实
 			// 在 198 区时落点报 (-100,680)，而客户端 loc 恒为 loc12_198）。
 			// 坐标反查只作缺省回退。
@@ -147,13 +147,17 @@ func fnvHash(s string) uint64 {
 	return h
 }
 
-// loadFishSpotPreference 读取攻略钓点观测。挪威海的点位按海图区号记录，
-// 与客户端水域 systemID 的数字段同源，可以直接对上；内陆湖的点位是攻略地图
+// loadFishSpotPreference 读取攻略钓点观测。挪威海的点位按纸地图坑号记录；
+// 内陆湖的点位是攻略地图
 // 上的网格文本（"67:57"），换不成客户端落点坐标，这里一律不启用，避免把
 // 别处的鱼种当成当前钓点的观测。
 func (s *Server) loadFishSpotPreference(ctx context.Context, statLoc string, c *fishRollContext) (map[string]float64, bool) {
 	out := map[string]float64{}
 	if s == nil || s.DB == nil || statLoc == "" || c == nil || c.runtime == nil || !c.runtime.zoneKnown {
+		return out, false
+	}
+	ground := norwayFishingGround(c.runtime.zone)
+	if ground == 0 {
 		return out, false
 	}
 	rows, err := s.DB.SQL.QueryContext(ctx,
@@ -162,7 +166,7 @@ func (s *Server) loadFishSpotPreference(ctx context.Context, statLoc string, c *
 		return out, false
 	}
 	defer rows.Close()
-	target := strconv.Itoa(c.runtime.zone)
+	target := strconv.Itoa(ground)
 	matched := false
 	for rows.Next() {
 		var spot, fish string

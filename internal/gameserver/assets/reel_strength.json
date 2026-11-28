@@ -3456,6 +3456,34 @@
    "model": "Pelengas （佩伦加斯）26",
    "root_spec": 7.682,
    "tier": "estimate"
+  },
+  "Furia 30000 定制": {
+   "model": "Furia 30000 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "JSX Inferno LP-R 定制": {
+   "model": "JSX Inferno LP-R 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Rocket Jet SG80 定制": {
+   "model": "Rocket Jet SG80 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Electro Raptor 40 Amethyst 定制": {
+   "model": "Electro Raptor 40 Amethyst 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
   }
  }
 }

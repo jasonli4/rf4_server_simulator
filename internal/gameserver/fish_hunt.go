@@ -446,7 +446,7 @@ func hookBiteDelayFactor(spec gearPhysicsSpec) float64 {
 }
 
 func (s *Server) hookBiteDelayFactorForRig(ctx context.Context, uid int64, rod string) float64 {
-	if s == nil || s.DB == nil || uid == 0 || rod == "" {
+	if s == nil || s.DB == nil || uid == 0 || rod == "" || s.specificBaitOnRig(ctx, rod) {
 		return 1
 	}
 	ids := s.rigGearIDs(ctx, uid, rod)

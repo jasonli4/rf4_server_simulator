@@ -170,13 +170,47 @@ func (s *Server) mountedHookGuid(ctx context.Context, rodGUID string) string {
 	if rodGUID == "" {
 		return ""
 	}
-	if g, err := s.DB.GetItemGUIDByRigSlot(ctx, rodGUID, 12); err == nil && g != "" {
-		return g
+	g, _ := s.DB.GetItemGUIDByRigSlot(ctx, rodGUID, 12)
+	if g == "" {
+		g = s.rigComponentGuidOf(ctx, rodGUID, 12)
 	}
-	if g := s.rigComponentGuidOf(ctx, rodGUID, 12); g != "" {
+	if g != "" {
+		if pilker := s.pilkerHookAfterRigChange(ctx, rodGUID, g, nil); pilker != "" {
+			return pilker
+		}
 		return g
 	}
 	return s.mountedLureHookFallback(ctx, rodGUID)
+}
+
+// A switch from marine soft bait to a single-hook pilker can retain the jig
+// head in slot 250. The client uses the pilker's own hook at the end of the rig.
+func (s *Server) pilkerHookAfterRigChange(ctx context.Context, rod, hook string, comps map[int64]rigComp) string {
+	row, err := s.DB.GetItemByGUID(ctx, hook)
+	if err != nil || row == nil {
+		return ""
+	}
+	itemID := row.ItemID
+	if itemID == "" {
+		if def, _ := s.itemDefForRow(ctx, row); def != nil {
+			itemID = def.ItemID
+		}
+	}
+	if !strings.HasPrefix(itemID, "jhead_") || s.rigTypeForWrite(ctx, rod) != 50 {
+		return ""
+	}
+	if comps == nil {
+		comps = s.storedRigComponents(ctx, rod)
+	}
+	if hookPositionsIn(50, comps) != 1 {
+		return ""
+	}
+	for _, key := range rigCompKeysOfCategory(comps, catLure) {
+		if lure := comps[key]; lure.Extra == 300 {
+			return s.lureActiveHookGUID(ctx, lure.GUID)
+		}
+	}
+	return ""
 }
 
 // rigComponentGuidOf 从竿实例的钓组组件表中按品类查找 GUID。
