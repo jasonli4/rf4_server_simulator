@@ -1,4 +1,4 @@
-"""Build the local Norway Sea map-teleport client from RF4 4.0.25034.
+"""Build the local paper-map teleport client from RF4 4.0.25034.
 
 Build dependencies: pefile and keystone-engine==0.9.2.
 Only the output DLL changes. Existing section positions and overlay bytes stay intact.
@@ -18,6 +18,10 @@ MAP_HOOK = 0xE9BEFE
 MAP_BYTES = bytes.fromhex("48 8b 0d b3 26 22 03")
 BOAT_HOOK = 0x1342B3F
 BOAT_BYTES = bytes.fromhex("e8 1c 99 ff ff")
+PLAYER_HOOK = 0x11FBB9B
+PLAYER_BYTES = bytes.fromhex("e8 20 f1 ff ff")
+INLAND_BOAT_HOOK = 0x1311ACB
+INLAND_BOAT_BYTES = bytes.fromhex("e8 40 af ff ff")
 STOCK_SPEED_EPILOGUE = 0x13437F7
 ICALLS = {
     "mouse_up": (0x356B1B0, "UnityEngine.Input::GetMouseButtonUp(System.Int32)"),
@@ -27,6 +31,10 @@ ICALLS = {
     "set_vel": (0x3570430, "UnityEngine.Rigidbody::set_velocity_Injected(UnityEngine.Vector3&)"),
     "set_angular": (0x35704D0, "UnityEngine.Rigidbody::set_angularVelocity_Injected(UnityEngine.Vector3&)"),
     "get_pos": (0x3570390, "UnityEngine.Rigidbody::get_position_Injected(UnityEngine.Vector3&)"),
+    "surface_raycast": (0x3571D00, "UnityEngine.PhysicsScene::Internal_Raycast_Injected(UnityEngine.PhysicsScene&,UnityEngine.Ray&,System.Single,UnityEngine.RaycastHit&,System.Int32,UnityEngine.QueryTriggerInteraction)"),
+    "actor_set_pos": (0x3562EA0, "UnityEngine.Transform::set_position_Injected(UnityEngine.Vector3&)"),
+    "collider_get_enabled": (0x3570950, "UnityEngine.Collider::get_enabled()"),
+    "collider_set_enabled": (0x35707D8, "UnityEngine.Collider::set_enabled(System.Boolean)"),
 }
 IAT = {
     "module_handle": 0x34460B0, "proc_address": 0x34460A0, "ticks": 0x3446590,
@@ -41,7 +49,10 @@ STATE_OFFSETS = {
     "from_x": 60, "from_y": 64, "from_z": 68,
     "menu_stage": 72, "menu_error": 76,
     "glass_proc": 80,
+    "player": 88, "player_seen": 96, "request_player": 104,
+    "request_scene": 112, "target_is_sea": 120, "boat_kind": 124,
 }
+STATE_SIZE = 128
 
 
 def align(value, alignment):
@@ -62,6 +73,10 @@ def build_code(code_rva, state_rva):
         "map_span": float_bits(1970 - 78),
         "water_y": float_bits(0.35), "ray_top": float_bits(512),
         "ray_length": float_bits(513.2), "down": float_bits(-1),
+        "map_width": float_bits(2048), "land_ray_length": float_bits(1024),
+        "walkable_normal": float_bits(0.70710678), "foot_clearance": float_bits(0.2),
+        "headroom": float_bits(1.9), "up": float_bits(1),
+        "boat_clearance": float_bits(1.5),
         "tooltip_class": 0x40BE5B8,
     }
     source = Path(__file__).with_name("norway_map_hooks.asm").read_text(encoding="utf-8")
@@ -114,11 +129,11 @@ def patch_assembly(data):
     code = build_code(code_rva, state_rva)
     if len(code) > section_alignment:
         raise ValueError("Client patch exceeds its executable page")
-    map_entry, boat_entry = struct.unpack_from("<II", code)
+    map_entry, boat_entry, player_entry, inland_boat_entry = struct.unpack_from("<IIII", code)
 
     result = bytearray(data)
     code_raw = append_section(result, pe, header, b".rf4map", code_rva, code, 0x60000020)
-    state_raw = append_section(result, pe, header + 40, b".rf4data", state_rva, bytes(88), 0xC0000040)
+    state_raw = append_section(result, pe, header + 40, b".rf4data", state_rva, bytes(STATE_SIZE), 0xC0000040)
     struct.pack_into("<H", result, pe.FILE_HEADER.get_field_absolute_offset("NumberOfSections"),
                      pe.FILE_HEADER.NumberOfSections + 2)
     for key, value in (
@@ -129,6 +144,8 @@ def patch_assembly(data):
         struct.pack_into("<I", result, pe.OPTIONAL_HEADER.get_field_absolute_offset(key), value)
     branch(result, pe, MAP_HOOK, MAP_BYTES, map_entry, 0xE9)
     branch(result, pe, BOAT_HOOK, BOAT_BYTES, boat_entry, 0xE8)
+    branch(result, pe, PLAYER_HOOK, PLAYER_BYTES, player_entry, 0xE8)
+    branch(result, pe, INLAND_BOAT_HOOK, INLAND_BOAT_BYTES, inland_boat_entry, 0xE8)
     return result
 
 
