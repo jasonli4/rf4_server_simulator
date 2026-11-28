@@ -168,10 +168,12 @@ func TestAdminAPI(t *testing.T) {
 		t.Fatalf("内嵌前端应 200, 实得 %d", code)
 	}
 
-	// 未认证拒绝
-	code, _ = call("GET", "/api/dashboard", "", "")
-	if code != 401 {
-		t.Fatalf("未认证应 401, 实得 %d", code)
+	// 只读页面匿名可看，写操作仍然要令牌
+	if code, _ = call("GET", "/api/dashboard", "", ""); code != 200 {
+		t.Fatalf("匿名读仪表盘应 200, 实得 %d", code)
+	}
+	if code, _ = call("POST", "/api/tunables", "", `{"key":"x","value":"1"}`); code != 401 {
+		t.Fatalf("未认证写入应 401, 实得 %d", code)
 	}
 
 	// 仪表盘
@@ -376,6 +378,7 @@ func TestValidateEventStageGifts(t *testing.T) {
 		`{"18":{"10":[{"item":"ab_tea_can2","qty":99}]}}`,
 		`{"14":{"10":[{"item":"ab_tea_can2","qty":99}]}}`,
 		`{"20":{"7":[{"item":"ab_tea_can2","qty":99}]}}`,
+		`{"19":{"0":[{"item":"premium_3d","qty":1},{"item":"tele_10175_5_9","qty":1}]}}`,
 	} {
 		if err := validateEventStageGifts(value); err != nil {
 			t.Fatalf("%q 应合法: %v", value, err)
@@ -383,6 +386,7 @@ func TestValidateEventStageGifts(t *testing.T) {
 	}
 	for _, value := range []string{
 		"not-json",
+		`{"19":{"-1":[{"item":"premium_3d","qty":1}]}}`,
 		`{"8":{"1":[{"item":"fcb_coffee_can2","qty":1}]}}`,
 		`{"13":{"11":[{"item":"fcb_coffee_can2","qty":1}]}}`,
 		`{"13":{"8":[{"item":"fcb_coffee_can2","qty":1}]}}`,
@@ -499,5 +503,13 @@ func TestSpawnModeEndpoint(t *testing.T) {
 	}
 	if code, _ := call("POST", "/api/tunables", token, `{"key":"two_stage_baited_trophy","value":"6"}`); code != 200 {
 		t.Fatalf("两档制合法权重应 200，实得 %d", code)
+	}
+
+	// 饵效控速开关补 0/1 校验（value=2 曾经会被写库，而 tunableF==1 判定下等于关）。
+	if code, _ := call("POST", "/api/tunables", token, `{"key":"bite_pace_enabled","value":"2"}`); code != 400 {
+		t.Fatalf("bite_pace_enabled 非法值应 400，实得 %d", code)
+	}
+	if code, _ := call("POST", "/api/tunables", token, `{"key":"bite_pace_enabled","value":"1"}`); code != 200 {
+		t.Fatalf("bite_pace_enabled 合法值应 200，实得 %d", code)
 	}
 }

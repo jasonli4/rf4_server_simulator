@@ -1911,9 +1911,10 @@ func deepInts(v *proto.Value) []int64 {
 // ---------------------------------------------------------------------------
 
 // wearPerCatch 定义每次成功钓获对各组件造成的耐久下降量。
+// 主线/前导没有按尾离散磨损；只保留断线/剪线按米数损耗和前导的搏鱼受力秒通道。
 var wearPerCatch = map[string]float64{
 	"rod":     0.0002, // 竿本体：结构件，磨损慢于线/钩
-	"line":    0.0015, // 鱼线：承力件，磨损最快
+	"line":    0.0,    // 主线/前导：官服对拍未见按尾扣耐久
 	"hook":    0.0012, // 鱼钩
 	"bait":    0.0,    // 鱼饵是消耗品，由数量扣减而非耐久
 	"float":   0.0004, // 浮漂
@@ -1987,14 +1988,20 @@ func hRodSetDepth(ctx *Ctx) ([]byte, bool) {
 			return nil, true
 		}
 	}
-	st := srv.fishingStateForRequest(ctx)
+	st := srv.fishingStateForRod(ctx.Sess.Userid, rodGUID)
 	st.mu.Lock()
+	if srv.DB != nil {
+		// 归属初检不能代替锁内重读：取竿/备抛可能刚刚修复了 f5。
+		row = srv.ownedRodRow(ctx.Sess.pushCtx(), ctx.Sess.Userid, rodGUID)
+		if row == nil || !srv.rodRigSetDepthRow(ctx.Sess.pushCtx(), row, depthCM) {
+			st.mu.Unlock()
+			ctx.Log.Warn("17/12 竿钓深写入失败", "竿", shortGUID(rodGUID))
+			return nil, true
+		}
+	}
 	st.DepthCM = depthCM
 	st.mu.Unlock()
 	ctx.Log.Info("17/12 设置钓深", "竿", shortGUID(rodGUID), "深度cm", depthCM)
-	if row != nil && !srv.rodRigSetDepthRow(ctx.Sess.pushCtx(), row, depthCM) {
-		ctx.Log.Info("17/12 竿实例无钓组字段，仅记会话深度", "竿", shortGUID(rodGUID))
-	}
 	return nil, true
 }
 
@@ -2115,6 +2122,13 @@ func hRodSetClip(ctx *Ctx) ([]byte, bool) {
 		_ = srv.DB.UpsertRodSetting(ctx.Sess.pushCtx(), rodGUID, reelClipSettingKey, strconv.FormatInt(clipM, 10))
 		if !srv.rodRigSetClipRow(ctx.Sess.pushCtx(), row, clipM) {
 			ctx.Log.Info("17/13 竿实例无钓组字段，仅记竿设置", "竿", shortGUID(rodGUID))
+		} else {
+			// 客户端贴卡截停读竿树 153.f5：设卡后必须把更新后的竿树推回，
+			// 否则客户端拿着登录时的陈旧卡米数，卡线形同虚设
+			// （2026-11-19 实机实证：卡 8 后抛 11.46 落 11.39m，未截停）。
+			// 17/13 不回包（expect=false），sendRequestResult 对该路径不执行
+			// afterResponse 回调——必须直接推，不能走 ctx.AfterResponse。
+			ctx.Sess.Push4_22ItemGUIDs([]string{row.GUID})
 		}
 	}
 	return nil, true
@@ -2204,8 +2218,7 @@ func (s *Server) rodRigSetDepthRow(ctx context.Context, row *store.Item, depthCM
 	}
 	fields[idx].Op = "VAL"
 	fields[idx].Val = buildRig153Like(stored, name, curType, comps, depthCM, rigClipOf(stored))
-	s.saveItemFields(ctx, row, fields)
-	return true
+	return s.saveItemFields(ctx, row, fields) == nil
 }
 
 // ---------------------------------------------------------------------------

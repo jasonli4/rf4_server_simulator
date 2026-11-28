@@ -1,24 +1,19 @@
+// Legacy fallback fixture; active SPA smoke lives in spa_active_ui_test.cjs.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {chromium}=require('playwright');
 
 test('fishing rule switches save independently, reload and fit supported sizes and DPI',async()=>{
- const specific={key:'fish_specific_baits_enabled',prefix:'fishSpecificBait',default:'0'};
- const rules=[{key:'fish_bait_rules_enabled',prefix:'fishRules',default:'0'},{key:'fish_distribution_enabled',prefix:'fishDistribution',default:'0'},{key:'fish_weather_enabled',prefix:'fishWeather',default:'0'},specific];
+ const rules=[{key:'fish_bait_rules_enabled',prefix:'fishRules',default:'0'},{key:'fish_distribution_enabled',prefix:'fishDistribution',default:'0'},{key:'fish_weather_enabled',prefix:'fishWeather',default:'0'}];
  const values={debug_mode:'1',bite_delay_fixed:'17'};
  let failRead=false,failWrite=false,writes=0;
- const html=fs.readFileSync(path.join(__dirname,'web/index.html'));
+ const html=fs.readFileSync(path.join(__dirname,'web/legacy.html'));
  const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://fixture'),key=url.pathname.replace(/^\/admin/,'');
   const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
   if(key==='/api/me')return json({username:'admin'});
   if(key==='/api/fish/areas')return json([]);
-  if(key==='/api/bait/prefs'){
-   const row={fish_key:'c.roach',name_zh:'常见拟鲤',layer:[0,0,0]};
-   if(values[specific.key]==='1')row.specific_bait={id:'boils_op_sc14',name:'甜玉米 14'};
-   return json({rows:[row]});
-  }
   if(key==='/api/tunables'){
    if(req.method==='GET')return failRead?json({error:'读取失败'},503):json(values);
    let body='';req.on('data',c=>body+=c);req.on('end',()=>{
@@ -42,8 +37,7 @@ test('fishing rule switches save independently, reload and fit supported sizes a
    for(const rule of rules)delete values[rule.key];
    await page.goto(`http://127.0.0.1:${server.address().port}/admin/#fish`,{waitUntil:'networkidle'});
    await page.locator('#fishRulesSwitch').waitFor();
-   assert.equal(await page.locator('#fishRulesCard .rule-item').count(),7);
-   assert.equal(await page.locator('#fishSpecificBaitLookup').isHidden(),true);
+   assert.equal(await page.locator('#fishRulesCard .rule-item').count(),6);
    for(const rule of rules){
     assert.equal(await page.locator('#'+rule.prefix+'Switch').isChecked(),rule.default==='1');
     assert.equal(values[rule.key],undefined,'reading default values must not save a switch');
@@ -61,7 +55,7 @@ test('fishing rule switches save independently, reload and fit supported sizes a
     for(const rule of rules)assert.equal(await page.locator('#'+rule.prefix+'Switch').isChecked(),state==='1');
    }
    await page.locator('#fishWeatherSwitch').click();await page.waitForFunction(()=>{const e=document.getElementById('fishWeatherSwitch');return !e.disabled&&e.checked===true;});
-   assert.deepEqual(values,{debug_mode:'1',bite_delay_fixed:'17',fish_bait_rules_enabled:'0',fish_distribution_enabled:'0',fish_weather_enabled:'1',fish_specific_baits_enabled:'0'});
+   assert.deepEqual(values,{debug_mode:'1',bite_delay_fixed:'17',fish_bait_rules_enabled:'0',fish_distribution_enabled:'0',fish_weather_enabled:'1'});
    await page.reload({waitUntil:'networkidle'});assert.equal(await page.locator('#fishWeatherSwitch').isChecked(),true);
    for(const rule of rules)values[rule.key]=rule.default;
    values.fish_weather_enabled='1';await page.reload({waitUntil:'networkidle'});
@@ -72,7 +66,7 @@ test('fishing rule switches save independently, reload and fit supported sizes a
     if(text)for(const rule of rules)await page.locator('#'+rule.prefix+'Message').evaluate((e,text)=>e.textContent=text,text);
     const m=await page.locator('#fishRulesCard').evaluate(card=>{
      const rect=e=>{const r=e.getBoundingClientRect();return{x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height};};
-     const rows=[...card.querySelectorAll('h2,small,p,button,.rule-item,.rule-help>b,.rule-help>span')].filter(e=>e.getClientRects().length).map(e=>{
+     const rows=[...card.querySelectorAll('h2,small,p,button,.rule-item,.rule-help>b,.rule-help>span')].map(e=>{
       const range=document.createRange();range.selectNodeContents(e);
       return{tag:e.tagName,cls:e.className,box:rect(e),font:getComputedStyle(e).fontSize,scroll:e.scrollWidth,client:e.clientWidth,textRects:[...range.getClientRects()].map(r=>({x:r.x,right:r.right,y:r.y,bottom:r.bottom}))};
      });
@@ -102,14 +96,6 @@ test('fishing rule switches save independently, reload and fit supported sizes a
     const state=values[rule.key]==='1'?'0':'1';await page.locator('#'+rule.prefix+'Switch').click();await page.waitForFunction(({prefix,state})=>{const e=document.getElementById(prefix+'Switch');return !e.disabled&&e.checked===(state==='1');},{prefix:rule.prefix,state});assert.deepEqual(values,{...before,[rule.key]:state});
    }
    failRead=true;await page.reload({waitUntil:'networkidle'});for(const rule of rules)assert.equal(await page.locator('#'+rule.prefix+'Switch').isDisabled(),true);assert.match(await page.locator('#rulesStatus').textContent(),/读取失败/);failRead=false;
-   if(width===1280&&dpi===1){
-    values[specific.key]='1';await page.reload({waitUntil:'networkidle'});
-    await page.locator('#fishSpecificBaitLookup').click();
-    await page.locator('#baitTable').getByText('甜玉米 14',{exact:true}).waitFor();
-    await page.locator('#baitSearch').fill('常见拟鲤');
-    const search=page.waitForRequest(request=>new URL(request.url()).searchParams.get('q')==='常见拟鲤');
-    await page.locator('#baitSearch').press('Enter');await search;
-   }
    await page.goto(`http://127.0.0.1:${server.address().port}/admin/#params`,{waitUntil:'networkidle'});
    // 限时活动开关在 event 子页（参数页分页后非默认可见）
    await page.locator('.params-tab[data-page="event"]').click();

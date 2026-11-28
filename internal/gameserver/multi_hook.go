@@ -249,8 +249,17 @@ func (s *Server) rollExtraFishForRig(ctx context.Context, uid int64, gearGUID, l
 			continue
 		}
 		selected := spec
+		baits := group.baits
+		target, dedicated := s.specificBaitTarget(baits)
+		if dedicated && target == "" {
+			continue
+		}
 		capKg := 0.0
-		if _, matched := s.specificBaitTarget(group.baits); !matched {
+		if !dedicated {
+			baits = s.rollBaitsForGroup(ctx, c, group, c.rigType)
+			if len(baits) == 0 {
+				continue
+			}
 			if !s.applyBaitedHookSpec(ctx, group, &selected) {
 				continue
 			}
@@ -264,15 +273,24 @@ func (s *Server) rollExtraFishForRig(ctx context.Context, uid int64, gearGUID, l
 			}
 		}
 		cc := c
-		cc.baits = group.baits
+		cc.baits = baits
 		cc.hook = selected
-		f := s.rollFishWithRules(loc, group.baits[0], capKg, bonus, cc)
+		// 路亚族的饵效控速在主鱼路径按钩位实时判定，额外鱼也必须同口径；
+		// 否则这一钩会绕过 pace 直接出鱼。
+		if !dedicated && cc.paceOn && !s.paceHookBiteHits(ctx, cc, baits) {
+			continue
+		}
+		f := s.rollFishWithRules(loc, baits[0], capKg, bonus, cc)
 		if f == nil {
 			continue
 		}
 		f.HookGUID = group.hookGUID
 		f.GearGUID = gearGUID
 		f.BaitGUIDs = strings.Join(group.baitGUIDs, " ")
+		f.BaitItem = baits[0]
+		if dedicated {
+			f.BaitItem = SpecificBaitForSpecies(target)
+		}
 		f.BaitsKnown = true
 		// 同一杆、同一水层：咬口条件沿用主鱼快照，避免多算一次天气/船位。
 		f.HappyHour, f.HappyHourKnown = primary.HappyHour, primary.HappyHourKnown

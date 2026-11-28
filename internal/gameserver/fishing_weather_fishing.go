@@ -76,14 +76,17 @@ func (s *Server) weatherBiteDelayFactor(st *FishState, weather fishingWeather, n
 	if len(hookSets) == 0 {
 		hookSets = []baitedHookSet{{baits: baits}}
 	}
+	marineLayer, marineLayerKnown := s.marineContextLayer(st)
 	rollCtx := fishRollContext{
 		rigType: st.RigType, depthCM: st.DepthCM, lureLayer: st.LureLayer,
 		lureAction: st.LureAction, lureMask: st.LureMotionMask, now: now, weather: weather,
+		marineLayer: marineLayer, marineLayerKnown: marineLayerKnown,
 		loc: st.Loc, spot: st.Spot, cache: newFishingRollCache(),
 	}
 	rollCtx.x, rollCtx.z, rollCtx.hasPos = st.CastPosX, st.CastPosZ, st.HasCastPos
 	if !rollCtx.hasPos {
 		rollCtx.x, rollCtx.z, rollCtx.hasPos = st.PosX, st.PosZ, st.HasPos
+		rollCtx.playerPosOnly = rollCtx.hasPos
 	}
 	rollCtx.onBoat, rollCtx.boatKnown = st.onBoatLocked(now.Unix())
 	rollCtx.skill = st.Bonus

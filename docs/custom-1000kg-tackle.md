@@ -29,14 +29,14 @@
 
 ## 从源码重新生成
 
-需要 Go 1.27.3、Python 3 和本地 `v0.1.10` 标签；Python 无第三方依赖。在仓库根目录运行：
+需要 Go 1.27.3、Python 3 和本地 Git 提交 `ec58447`。Python 无第三方依赖。以该次合入的上游提交为基线，生成流程会保留上游鱼种数据和钓鱼站货架，再加入定制商品。在仓库根目录运行以下命令。
 
 ```powershell
 go build -o bin/catalogcodec.exe ./tools/catalogcodec
-python tools/generate_custom_tackle.py --base-ref v0.1.10 --output ../custom-tackle-output --codec bin/catalogcodec.exe
+python tools/generate_custom_tackle.py --base-ref ec58447 --output ../custom-tackle-output --codec bin/catalogcodec.exe
 ```
 
-输出目录必须不存在。输入从 Git 标签提取，不会覆盖工作区或重复添加商品。生成后将以下配套文件用于同一个构建：
+输出目录必须不存在。输入从 Git 提交提取，不会覆盖工作区或重复添加商品。生成后将以下配套文件用于同一个构建：
 
 - `static.sqlite3` → `server_data/static.sqlite3`
 - `config_wire/*` → `internal/gameserver/assets/config_wire/` 中的同名文件
