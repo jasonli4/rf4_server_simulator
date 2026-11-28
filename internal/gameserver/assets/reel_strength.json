@@ -3457,33 +3457,159 @@
    "root_spec": 7.682,
    "tier": "estimate"
   },
+  "Aviator SP 1000 XHS 9-Years（线杯规格 1） 定制": {
+   "model": "Aviator SP 1000 XHS 9-Years（线杯规格 1） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Aviator SP 2000 XHS（线杯规格 2） 定制": {
+   "model": "Aviator SP 2000 XHS（线杯规格 2） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Aviator SP 3000 XHS（线杯规格 3） 定制": {
+   "model": "Aviator SP 3000 XHS（线杯规格 3） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Admiral II 4000S（线杯规格 4） 定制": {
+   "model": "Admiral II 4000S（线杯规格 4） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Venga II 6000（线杯规格 5） 定制": {
+   "model": "Venga II 6000（线杯规格 5） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Turion SW 8000（线杯规格 6） 定制": {
+   "model": "Turion SW 8000（线杯规格 6） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Turion SW 10000（线杯规格 7） 定制": {
+   "model": "Turion SW 10000（线杯规格 7） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Furia 20000（线杯规格 23） 定制": {
+   "model": "Furia 20000（线杯规格 23） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
   "Furia 30000 定制": {
-   "model": "Furia 30000 定制",
+   "model": "Furia 30000（线杯规格 24） 定制",
    "root_spec": 4000,
    "base_drag": 1000,
    "tier": "custom",
    "lock_at_root_spec": true
   },
   "JSX Inferno LP-R 定制": {
-   "model": "JSX Inferno LP-R 定制",
+   "model": "JSX Inferno LP-R（线杯规格 8） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "ZM-4 Z40（线杯规格 9） 定制": {
+   "model": "ZM-4 Z40（线杯规格 9） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Minister NGT LD50（线杯规格 10） 定制": {
+   "model": "Minister NGT LD50（线杯规格 10） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Minister CS ES60 Pearl（线杯规格 11） 定制": {
+   "model": "Minister CS ES60 Pearl（线杯规格 11） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Rocket Jet SG70（线杯规格 12） 定制": {
+   "model": "Rocket Jet SG70（线杯规格 12） 定制",
    "root_spec": 4000,
    "base_drag": 1000,
    "tier": "custom",
    "lock_at_root_spec": true
   },
   "Rocket Jet SG80 定制": {
-   "model": "Rocket Jet SG80 定制",
+   "model": "Rocket Jet SG80（线杯规格 13） 定制",
    "root_spec": 4000,
    "base_drag": 1000,
    "tier": "custom",
    "lock_at_root_spec": true
   },
-  "Electro Raptor 40 Amethyst 定制": {
-   "model": "Electro Raptor 40 Amethyst 定制",
+  "Phantom Super LWC20（线杯规格 21） 定制": {
+   "model": "Phantom Super LWC20（线杯规格 21） 定制",
    "root_spec": 4000,
    "base_drag": 1000,
    "tier": "custom",
    "lock_at_root_spec": true
+  },
+  "Triumph 10 2S（线杯规格 15） 定制": {
+   "model": "Triumph 10 2S（线杯规格 15） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Borealica 20 DS（线杯规格 16） 定制": {
+   "model": "Borealica 20 DS（线杯规格 16） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Borealica 30 DS（线杯规格 17） 定制": {
+   "model": "Borealica 30 DS（线杯规格 17） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Borealica 40 DS 定制": {
+   "model": "Borealica 40 DS（线杯规格 18） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": true
+  },
+  "Electro Raptor 20（线杯规格 16） 定制": {
+   "model": "Electro Raptor 20（线杯规格 16） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": false
+  },
+  "Electro Raptor 40 Amethyst 定制": {
+   "model": "Electro Raptor 40 Amethyst（线杯规格 18） 定制",
+   "root_spec": 4000,
+   "base_drag": 1000,
+   "tier": "custom",
+   "lock_at_root_spec": false
   }
  }
 }

@@ -12,21 +12,26 @@ import (
 //go:embed assets/custom_tackle.json
 var customTackleCatalog []byte
 
-var wearProtectedTackle = func() map[string]bool {
+var wearProtectedTackle, customTackleRodPower = func() (map[string]bool, map[string]string) {
 	var products []struct {
 		ItemID        string `json:"item_id"`
 		WearProtected bool   `json:"wear_protected"`
+		RodPower      string `json:"rod_power"`
 	}
 	if err := json.Unmarshal(customTackleCatalog, &products); err != nil {
 		panic("invalid generated custom tackle catalog: " + err.Error())
 	}
 	ids := make(map[string]bool, len(products))
+	rodPower := make(map[string]string)
 	for _, product := range products {
 		if product.WearProtected {
 			ids[product.ItemID] = true
 		}
+		if product.RodPower != "" {
+			rodPower[product.ItemID] = product.RodPower
+		}
 	}
-	return ids
+	return ids, rodPower
 }()
 
 // restoreCustomTackleWear restores wear accumulated before protection was

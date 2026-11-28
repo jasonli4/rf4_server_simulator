@@ -178,6 +178,9 @@ func qFromBoat() qFilter {
 // rodPowerClass 取竿 item_id 尾缀的硬度档（UL/L/ML/M/MH/H/XH…）。
 // 厂商命名即以此区分超轻/轻型；无尾缀（手竿/浮钓/底钓/海竿）返回空串。
 func rodPowerClass(itemID string) string {
+	if power := customTackleRodPower[itemID]; power != "" {
+		return power
+	}
 	i := len(itemID)
 	for i > 0 && itemID[i-1] >= 'A' && itemID[i-1] <= 'Z' {
 		i--

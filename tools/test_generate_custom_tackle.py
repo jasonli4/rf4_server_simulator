@@ -1,7 +1,7 @@
 """Run: python -m unittest discover -s tools -p test_generate_custom_tackle.py.
 
 Set RF4_CATALOG_CODEC to a built tools/catalogcodec executable to also run the
-full, reproducible v0.1.10 catalog generation and preservation check.
+full, reproducible catalog generation and published ID preservation check.
 """
 import collections
 from contextlib import closing
@@ -16,8 +16,8 @@ import tempfile
 import unittest
 
 from generate_custom_tackle import (
-    BAIT_MAX_HOOK_SIZE, BITS, LEADER_LENGTH, MAX_HOOK_SIZE, NEREIS,
-    decode_blob, generate, read_json, select_templates,
+    BAIT_MAX_HOOK_SIZE, BITS, CUSTOM_BRAID_SOURCE, HOOK_SIZE, LEADER_LENGTH, LINE_DIAMETER, LINE_LENGTH, MAX_HOOK_SIZE, MOTOR_POWER, MOTOR_SLOT, NEREIS,
+    ROD_STIFFNESS, SPOOL_SIZE, SPOOL_SLOT, decode_blob, generate, previous_catalog, read_json, select_templates,
 )
 
 
@@ -34,17 +34,19 @@ class TemplateSelectionTest(unittest.TestCase):
             entries = [
                 ('cheap', 3, 1, 100, 1), ('expensive', 3, 1, 500, 5),
                 ('premium', 3, 1, 0, 10), ('unavailable', 3, 1, 9999, 99),
-                ('other_rod', 3, 2, 900, 0), ('leadcore_a', 57, 1, 50, 0),
-                ('leadcore_b', 57, 2, 100, 0), ('not_tackle', 26, 1, 9999, 99),
+                ('other_rod', 3, 2, 900, 0), ('leadcore_a', 57, 0, 50, 0),
+                ('leadcore_b', 57, 0, 100, 0), ('not_tackle', 26, 1, 9999, 99),
+                ('light', 3, 1, 30, 0), ('ultralight', 3, 1, 25, 0),
             ]
             for numeric, (item, category, subtype, silver, gold) in enumerate(entries):
+                stiffness = {'light': 2, 'ultralight': 1}.get(item, 0)
                 db.execute('INSERT INTO item_def VALUES(?,?,?,?,?,?)',
-                           (numeric, item, category, '', '', json.dumps({'fopbhlmkcpe': subtype})))
+                           (numeric, item, category, '', '', json.dumps({'fopbhlmkcpe': subtype, ROD_STIFFNESS: stiffness})))
                 db.execute('INSERT INTO item_catalog VALUES(?,?,?,?,?)', (item, item, '', '', numeric))
                 db.execute('INSERT INTO item_price VALUES(?,?,?,?)', (item, silver, gold, 10))
             available = {e[0] for e in entries} - {'unavailable'}
             selected = select_templates(db, available)
-            self.assertEqual([t['item_id'] for t in selected], ['premium', 'other_rod', 'leadcore_b'])
+            self.assertEqual([t['item_id'] for t in selected], ['premium', 'ultralight', 'light', 'other_rod', 'leadcore_b'])
             # An actual shelf price takes precedence over the global price.
             db.execute('INSERT INTO shop_item VALUES(?,?,?,?,?)', ('fishstore', 'cheap', 1200, 12, 10))
             self.assertEqual(select_templates(db, available)[0]['item_id'], 'cheap')
@@ -58,24 +60,48 @@ class GeneratedCatalogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='rf4-catalog-test-') as directory:
             directory = Path(directory)
             base = directory / 'base'
+            previous = directory / 'previous'
             paths = ['server_data/static.sqlite3', 'internal/wiregen/testdata/wire_spec.json',
                      'internal/store/assets/shop_kind_defs.json',
                      'internal/gameserver/assets/reel_strength.json',
                      'internal/gameserver/assets/config_wire/index.json']
             paths += [f'internal/gameserver/assets/config_wire/type_{i}.bin' for i in (1, 2)]
-            for path in paths:
-                content = subprocess.run(['git', '-C', str(repo), 'show', 'v0.1.10:' + path],
-                                         check=True, capture_output=True).stdout
-                dest = base / path
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(content)
+            for source, ref, assets in (
+                (base, 'ec58447', paths),
+                (previous, '5e3c9c1', ['server_data/static.sqlite3', 'internal/gameserver/assets/custom_tackle.json']),
+            ):
+                for path in assets:
+                    content = subprocess.run(['git', '-C', str(repo), 'show', ref + ':' + path],
+                                             check=True, capture_output=True).stdout
+                    dest = source / path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(content)
+            if release := os.getenv('RF4_PREVIOUS_CUSTOM_RELEASE'):
+                previous = Path(release)
             before = {p: hashlib.sha256((base / p).read_bytes()).digest() for p in paths}
             first, second = directory / 'first', directory / 'second'
-            products = generate(base, first, codec)
-            self.assertEqual(len(products), 35)
+            products = generate(base, first, codec, previous)
+            self.assertEqual(len(products), 217)
             self.assertEqual(collections.Counter(p['category'] for p in products),
-                             {3: 13, 6: 4, 11: 3, 12: 9, 13: 5, 57: 1})
-            generate(base, second, codec)
+                             {3: 55, 6: 22, 11: 4, 12: 125, 13: 5, 14: 1, 15: 4, 57: 1})
+            braid = next(p for p in products if p['source'] == CUSTOM_BRAID_SOURCE)
+            self.assertEqual((braid['category'], braid['subtype'], braid['length_m'], braid['diameter_mm'], braid['strength_kg']),
+                             (11, 3, 3000, 0.14, 1000))
+            rod_variants = {(p['subtype'], p['rod_stiffness']) for p in products if p['category'] == 3}
+            self.assertTrue({(1, 1), (1, 2), (2, 1), (2, 2), (6, 4)} <= rod_variants)
+            self.assertEqual(len(rod_variants), 55)
+            reel_variants = {(p['subtype'], 'motor_power_kg' in p, p['spool_size'])
+                             for p in products if p['category'] == 6}
+            for subtype, electric, sizes in (
+                (1, False, (1, 2, 3, 4, 5, 6, 7, 23, 24)),
+                (2, False, (8,)),
+                (3, False, (9, 10, 11, 12, 13, 21)),
+                (4, False, (15, 16, 17, 18)),
+                (4, True, (16, 18)),
+            ):
+                self.assertEqual({n for t, e, n in reel_variants if t == subtype and e == electric}, set(sizes))
+            self.assertEqual(len(reel_variants), 22)
+            generate(base, second, codec, previous)
             reels = read_json(first / 'reel_strength.json')['reels']
             for product in products:
                 if product['category'] == 6:
@@ -83,7 +109,9 @@ class GeneratedCatalogTest(unittest.TestCase):
                     self.assertEqual(product['friction_drag_kg'], 1000)
                     self.assertEqual(reels[product['item_id']]['root_spec'], 4000)
                     self.assertEqual(reels[product['item_id']]['base_drag'], 1000)
-                    self.assertIs(reels[product['item_id']]['lock_at_root_spec'], True)
+                    electric = product['lock_rule'] == 'electric_multiplier'
+                    self.assertEqual(reels[product['item_id']]['lock_at_root_spec'], not electric)
+                    self.assertEqual(product.get('motor_power_kg'), 900 if electric else None)
                 else:
                     self.assertEqual(product['strength_kg'], 1000)
             for path in first.rglob('*'):
@@ -97,7 +125,19 @@ class GeneratedCatalogTest(unittest.TestCase):
 
             with closing(sqlite3.connect(first / 'static.sqlite3')) as db:
                 self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+                _, previous_ids = previous_catalog(previous)
+                installed = dict(db.execute('SELECT item_id,numeric_id FROM item_def'))
+                self.assertEqual({item: installed.get(item) for item in previous_ids}, previous_ids)
                 db.execute('ATTACH DATABASE ? AS original', (str(base / 'server_data/static.sqlite3'),))
+                hooks = [p for p in products if p['category'] == 12]
+                stock_hook_sizes = db.execute('''
+                    SELECT DISTINCT json_extract(attrs_json, '$.fopbhlmkcpe'), json_extract(attrs_json, ?)
+                    FROM original.item_def WHERE category = 12 AND item_id IN (
+                        SELECT item_id FROM original.item_price WHERE silver > 0 OR gold > 0
+                        UNION SELECT item_id FROM original.shop_item WHERE silver > 0 OR gold > 0
+                    )
+                ''', (f'$.{HOOK_SIZE}',)).fetchall()
+                self.assertCountEqual([(p['subtype'], p['hook_size']) for p in hooks], stock_hook_sizes)
                 tables = db.execute("SELECT name FROM original.sqlite_master WHERE type='table'").fetchall()
                 changed = {'item_def', 'item_catalog', 'item_price', 'shop_item'}
                 for (table,) in tables:
@@ -108,12 +148,13 @@ class GeneratedCatalogTest(unittest.TestCase):
                         self.assertEqual(db.execute(f'SELECT * FROM main.{table} EXCEPT SELECT * FROM original.{table}').fetchall(), [], table)
                 for product in products:
                     self.assertTrue(product['name'].endswith('\u5b9a\u5236'))
-                    if product['category'] == 13 and product['subtype'] in (4, 5):
+                    if product['category'] in (13, 57):
                         self.assertEqual(product['length_m'], 0.1)
-                        self.assertIn(' 0.1m ', product['name'])
-                        self.assertIn(' 2m ', product['item_id'])
-                    else:
-                        self.assertEqual(product['name'], product['item_id'])
+                        self.assertIn('10厘米', product['name'])
+                    if product['category'] == 57:
+                        attrs, = db.execute('SELECT attrs_json FROM item_def WHERE item_id=?',
+                                            (product['item_id'],)).fetchone()
+                        self.assertEqual(json.loads(attrs)[LINE_LENGTH], 0.1)
                     row = db.execute('SELECT silver,gold,stock FROM shop_item WHERE store_id=? AND item_id=?',
                                      ('fishstore_010', product['item_id'])).fetchone()
                     self.assertEqual(row, (product['silver'], product['gold'], 1000))
@@ -155,7 +196,14 @@ class GeneratedCatalogTest(unittest.TestCase):
                     self.assertEqual(index['versions'][typ - 1], digest)
                     self.assertEqual(index['types'][str(typ)], {'sha1': digest, 'bytes': len(blob)})
                     if typ == 2:
-                        self.assertEqual(len(updated) - len(original), 35)
+                        added = {v['Fields'][0]['Str']: v for v in updated[len(original):]}
+                        self.assertEqual(set(added), {p['item_id'] for p in products})
+                        offered = {v['Fields'][0]['Str'] for v in original}
+                        for product in products:
+                            if product['source'] not in offered:
+                                offer = added[product['item_id']]
+                                self.assertEqual(offer['Class'], 'jifndkppcjg')
+                                self.assertEqual(offer['Fields'][3]['Num'], product['gold'])
                         continue
                     numbers = [fields(v).get('iofbjlaadfg', {}).get('Num') for v in updated]
                     numbers = [n for n in numbers if n is not None]
@@ -179,16 +227,40 @@ class GeneratedCatalogTest(unittest.TestCase):
 
                     for node in updated[len(original):]:
                         check(node)
+                    for hook in hooks:
+                        wire = fields(updated[hook['numeric_id']])
+                        attrs, = db.execute('SELECT attrs_json FROM item_def WHERE item_id=?',
+                                            (hook['item_id'],)).fetchone()
+                        attrs = json.loads(attrs)
+                        for field, expected in (('fopbhlmkcpe', hook['subtype']), (HOOK_SIZE, hook['hook_size']),
+                                                ('kngaaefkpka', BITS)):
+                            self.assertEqual(wire[field]['Num'], expected, hook['item_id'])
+                            self.assertEqual(attrs[field], expected, hook['item_id'])
+                    line = fields(updated[braid['numeric_id']])
+                    diameter_bits = struct.unpack('<I', struct.pack('<f', 0.14))[0]
+                    self.assertEqual(line[LINE_LENGTH]['Num'], 3000)
+                    self.assertEqual(line[LINE_DIAMETER]['Num'], diameter_bits)
+                    braid_attrs = json.loads(db.execute('SELECT attrs_json FROM item_def WHERE item_id=?',
+                                                       (braid['item_id'],)).fetchone()[0])
+                    self.assertEqual(braid_attrs[LINE_LENGTH], 3000)
+                    self.assertEqual(braid_attrs[LINE_DIAMETER], diameter_bits)
                     for product in (p for p in products if p['category'] == 13):
                         attrs, = db.execute('SELECT attrs_json FROM item_def WHERE item_id=?',
                                             (product['item_id'],)).fetchone()
                         bits = fields(updated[product['numeric_id']])[LEADER_LENGTH]['Num']
                         self.assertEqual(bits, json.loads(attrs)[LEADER_LENGTH])
-                        if product['subtype'] in (4, 5):
-                            self.assertEqual(bits, struct.unpack('<I', struct.pack('<f', 10))[0])
-                        else:
-                            source = next(v for v in original if fields(v).get('nhjofmmmngl', {}).get('Str') == product['source'])
-                            self.assertEqual(bits, fields(source)[LEADER_LENGTH]['Num'])
+                        self.assertEqual(bits, struct.unpack('<I', struct.pack('<f', 10))[0])
+                    for product in (p for p in products if 'motor_power_kg' in p):
+                        motor = fields(updated[product['numeric_id']])[MOTOR_SLOT]['Val']
+                        bits = fields(motor)[MOTOR_POWER]['Num']
+                        self.assertEqual(bits, struct.unpack('<I', struct.pack('<f', 900))[0])
+                        attrs, = db.execute('SELECT attrs_json FROM item_def WHERE item_id=?',
+                                            (product['item_id'],)).fetchone()
+                        self.assertEqual(json.loads(attrs)[MOTOR_SLOT][MOTOR_POWER], bits)
+                    for product in (p for p in products if p['category'] == 6):
+                        reel = fields(updated[product['numeric_id']])
+                        self.assertEqual(reel[SPOOL_SIZE]['Num'], product['spool_size'])
+                        self.assertEqual(fields(reel[SPOOL_SLOT]['Val'])[SPOOL_SIZE]['Num'], product['spool_size'])
 
 
 if __name__ == '__main__':

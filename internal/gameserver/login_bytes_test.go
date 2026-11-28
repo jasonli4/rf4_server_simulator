@@ -27,8 +27,8 @@ func TestLoginBytesGolden(t *testing.T) {
 		out = append(out, proto.PackU32(uint32(len(v)))...)
 		out = append(out, v...)
 	}
-	// 预期编码：04 0900 28000000 "b9c5fff4c…"，共 399B
-	wantHead := "04090028000000623963356666663463"
+	// 预期编码：04 0900 28000000 "a246a6ae7…"，共 399B
+	wantHead := "04090028000000613234366136616537"
 	if got := hex.EncodeToString(out[:16]); got != wantHead {
 		t.Fatalf("1/5 body 头不符\n want %s\n got  %s", wantHead, got)
 	}

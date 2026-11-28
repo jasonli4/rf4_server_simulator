@@ -32,8 +32,7 @@ type reelStrengthEntry struct {
 	RootSpec float64 `json:"root_spec"`
 	BaseDrag float64 `json:"base_drag"`
 	Tier     string  `json:"tier"` // exact=精确锁轮表；estimate=沿用旧估算
-	// Custom reels may specify their actual locked capacity directly, including
-	// electric models whose original motor would otherwise limit that capacity.
+	// A custom mechanical reel can use its specified root as the locked capacity.
 	LockAtRootSpec bool `json:"lock_at_root_spec,omitempty"`
 }
 

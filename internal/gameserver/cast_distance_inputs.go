@@ -239,6 +239,10 @@ func rigComponentCastWeight(category int64, def *store.ItemDef, instanceLengthM 
 		if w := leaderMassG(def, instanceLengthM); w > 0 {
 			return w
 		}
+	case gearCatLeadcore:
+		if def != nil && wearProtectedTackle[def.ItemID] {
+			return leaderMassG(def, 0)
+		}
 	case catLure:
 		return itemDefCastWeightG(def) + lureChildWeightG(def)
 	}
