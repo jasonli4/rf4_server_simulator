@@ -33,10 +33,12 @@ type Session struct {
 	sendMu sync.Mutex
 	// call_id 由 Server 按 token 共享分配，见 nextCallID；Session 不单独计数。
 
-	closed   atomic.Bool
-	stopCh   chan struct{} // 关闭信号（保活循环等监听）
-	stopOnce sync.Once
-	stopInit sync.Once // stopCh 惰性创建的守卫
+	closed       atomic.Bool
+	awardsSyncMu sync.Mutex    // 奖赏分组同步串行化
+	awardsSynced bool          // 奖赏分组 14 已向本会话推送成功
+	stopCh       chan struct{} // 关闭信号（保活循环等监听）
+	stopOnce     sync.Once
+	stopInit     sync.Once // stopCh 惰性创建的守卫
 
 	// fishPushMu / fishPushGUID / fishPushAt 抑制同一尾鱼的重复 14/14 推送：
 	// 同一 GUID 短时间内推两次会让客户端重建鱼实体，模型与结算对不上。
@@ -51,6 +53,11 @@ type Session struct {
 	happyMu      sync.RWMutex
 	happyOpMu    sync.Mutex
 	happyStatus  store.HappyHourStatus
+
+	// 酒兴播报去重：文本 + 上次推送时刻，避免喝酒当刻与心跳重复刷屏
+	drinkReportMu   sync.Mutex
+	drinkReportText string
+	drinkReportAt   time.Time
 
 	log *slog.Logger
 }
@@ -261,6 +268,9 @@ func (s *Session) startKeepalive() {
 				s.keepaliveTicks++
 				if s.keepaliveTicks%6 == 0 {
 					s.expireRentalTickets()
+					// 酒兴播报刷新：每 6 拍（约 30 秒）推一次逐瓶剩余时间，
+					// 让聊天框里的剩余分秒随时间递减。开关默认关，无酒兴不推。
+					s.Srv.maybePushDrinkReport(s, time.Now())
 					// 有已启表的钓鱼游时同步推档案：客户端徽章的剩余时间
 					// 只在档案对象替换时重算，不推就一直显示旧值。
 					if s.hasTickingTrips(s.pushCtx()) {

@@ -2,6 +2,7 @@
 // 视觉与结构以演示页 RF4-管理工作台.html v177 为准：
 // body 直接是两列网格（aside.rail + main），页面顶部是照片横幅 hero，下面是 .work 双栏。
 import { h, $, api, post, icon, getToken, setToken, onAuth, route, render, navigate, toast, errText, parseHash, setHeroStats, loginDialog, reloadPage } from './core.js';
+import { tr, translateDom, startLangObserver } from './i18n.js';
 
 // 保留各页说明作为链接提示；常驻导航只展示图标与页名。
 const NAV = [
@@ -321,7 +322,7 @@ export function updateBanner(u, slotEl) {
 // ---- 公告条 ----
 function noticeBar() {
   const K = [114, 70, 52, 35, 50, 48, 50, 54];
-  const C = ['lNqYypOJ1a3co7Gu2oSL087G', '0pmi3466lvuoy7K11KrYoKCV', '17+k0sn90J6n2IaPldKczI68', '2obar6yR2pKZ39jR25++1amt', 'lv6ecmPUiJKU87XEjJTdiuh1', 'AxoAAwEDRnbXo7MCAANGcAQb', 'AADRtvN3BREKAQcER38CwLKx', 'AwdBcgIVBwcGAA=='];
+  const C = ['lNqYypOJ1a3co7Gu2oSL087G0', 'pmi3466lvuoy7K11KrYoKCV17', '+k0sn90J6n2IaPldKczI682ob', 'ar6yR2pKZ39jR25++1Iiilv6e', 'cmPUiJKU87XEjJTdiuh1AxoAA', 'wEDRnbXo7MCAANGcAQbAADRtv', 'N3BREKAQcER38CwLKxAwdBcgI', 'VBwcGAJHGtRIDAwcEQncCFAY='];
   const KEY = 'rf4.n0t1ce.v2';
   try { if (localStorage.getItem(KEY) === '1') return null; } catch (e) {}
   let txt = '';
@@ -394,6 +395,8 @@ async function boot() {
       h('div', { id: 'updateSlot' }),
       pageFoot(),
       h('div', { id: 'noticeSlot' }, notice || '')));
+  translateDom(document.body);
+  startLangObserver();
   updateBanner((me && me.update) || (stats && stats.update));
   render();
   warmAllLater();

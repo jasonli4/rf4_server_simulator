@@ -166,7 +166,7 @@ cat > "${RELEASE_NOTES}" <<EOF
 
 ## 问题反馈
 
-- 交流群：1134665746
+- 交流群：379233540、225460820、1128152596、1134665746、1135201674（1/2/3 群已满）
 - GitHub Issues：https://github.com/${GITHUB_REPOSITORY:-OpenFisherCommunity/rf4_server_simulator}/issues
 
 ## 最近提交
